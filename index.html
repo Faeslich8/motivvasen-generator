@@ -1,0 +1,3076 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Motivvasen-Generator – STL-Vasen mit eigenem Bildmotiv</title>
+<meta name="description" content="Kostenloser Generator für Vasen im Mehrfarbdruck: Bild hochladen, als umlaufendes Motiv auf die Vase legen, je Farbe eine STL-Datei herunterladen. Rechnet vollständig im Browser.">
+<script>
+  // Hier die eigenen Adressen eintragen. Leere Einträge werden nicht angezeigt.
+  window.VASE_LINKS = {
+    spenden: '',    // z. B. https://ko-fi.com/deinname oder https://paypal.me/deinname
+    quelltext: 'https://github.com/Faeslich8/motivvasen-generator',
+    beispiele: '',  // z. B. https://www.printables.com/@deinname
+    impressum: ''   // z. B. ./impressum.html
+  };
+</script>
+<style>html,body{height:100%}body{margin:0}[hidden]{display:none!important}</style>
+</head>
+<body>
+<style>
+  /* Layout: ein Zeichnungsblatt – links die Ansicht mit Schriftfeld, rechts die Stellgrößen.
+     Hell = Kobalt auf Porzellan, dunkel = Blaupause. */
+  :root {
+    --paper: #f2f4f9; --sheet: #ffffff; --ink: #14203f; --muted: #5a6687; --line: #c9d2e4; --hair: #e4e9f3;
+    --cobalt: #1e3aa8; --cobalt-ink: #ffffff; --tint: #e9eefb; --kiln: #b8430f; --kiln-tint: #fbeee6;
+    --stage-a: #fcfdff; --stage-b: #e3e9f4; --shadow: rgba(20, 32, 63, 0.14);
+    --f-body: "Barlow", "Bahnschrift", "DIN Alternate", "Segoe UI", system-ui, sans-serif;
+    --f-cond: "Barlow Condensed", "Bahnschrift", "DIN Condensed", "Arial Narrow", sans-serif;
+    --f-data: "Barlow Semi Condensed", "Bahnschrift", "DIN Alternate", "Arial Narrow", sans-serif;
+    --t-xs: 0.6875rem; --t-s: 0.8125rem; --t-m: 0.9375rem; --t-l: 1.0625rem; --t-xl: 1.5rem;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #0a1a40; --sheet: #0f2454; --ink: #e9effd; --muted: #9fb2de; --line: #2e4a90; --hair: #1c3470;
+      --cobalt: #abc2ff; --cobalt-ink: #0a1a40; --tint: #19326f; --kiln: #ffa678; --kiln-tint: #3a2b4a;
+      --stage-a: #1a3a86; --stage-b: #0c2052; --shadow: rgba(0, 0, 0, 0.35);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #0a1a40; --sheet: #0f2454; --ink: #e9effd; --muted: #9fb2de; --line: #2e4a90; --hair: #1c3470;
+    --cobalt: #abc2ff; --cobalt-ink: #0a1a40; --tint: #19326f; --kiln: #ffa678; --kiln-tint: #3a2b4a;
+    --stage-a: #1a3a86; --stage-b: #0c2052; --shadow: rgba(0, 0, 0, 0.35);
+    color-scheme: dark;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { background: var(--paper); color: var(--ink); font-family: var(--f-body); font-size: var(--t-m); line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: inherit; }
+  h1, h2, h3, p { margin: 0; }
+  :focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+
+  .app { height: 100%; max-width: 1560px; margin-inline: auto; padding-inline: 16px; padding-block: 10px 14px; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; }
+
+  /* Kopf */
+  .bar { display: flex; align-items: center; gap: 6px 18px; flex-wrap: wrap; }
+  .bar h1 { font-family: var(--f-cond); font-weight: 600; font-size: var(--t-xl); letter-spacing: 0.045em; text-transform: uppercase; line-height: 1.1; text-wrap: balance; }
+  .bar .tag { color: var(--muted); font-size: var(--t-s); flex: 1 1 14rem; min-width: 0; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 2.5rem; padding: 0 1rem; border: 1px solid var(--line); background: var(--sheet); border-radius: 2px; cursor: pointer; font-family: var(--f-data); font-weight: 600; font-size: var(--t-m); letter-spacing: 0.01em; }
+  .btn:hover { border-color: var(--cobalt); }
+  .btn.primary { background: var(--cobalt); border-color: var(--cobalt); color: var(--cobalt-ink); }
+  .btn.primary:hover { filter: brightness(1.12); }
+  .btn[disabled] { opacity: 0.5; cursor: default; filter: none; }
+  .btn .short { display: none; }
+  @media (max-width: 880px) { .btn .short { display: inline; } }
+  .btn svg, .tool svg, .chip svg { width: 1.05rem; height: 1.05rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Arbeitsfläche */
+  .work { min-height: 0; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(340px, 440px); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "stage side" "tb side"; column-gap: 14px; }
+  .stage { grid-area: stage; position: relative; min-height: 0; border: 1px solid var(--line); background: radial-gradient(120% 90% at 50% 38%, var(--stage-a), var(--stage-b)); overflow: hidden; }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  .stage canvas:active { cursor: grabbing; }
+  /* Blattrand mit Mittenmarken, wie auf einem Zeichnungsvordruck */
+  .stage::before { content: ""; position: absolute; inset: 9px; border: 1px solid var(--line); pointer-events: none; opacity: 0.8; }
+  .stage::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.8;
+    background:
+      linear-gradient(var(--line), var(--line)) 50% 0 / 1px 9px no-repeat,
+      linear-gradient(var(--line), var(--line)) 50% 100% / 1px 9px no-repeat,
+      linear-gradient(var(--line), var(--line)) 0 50% / 9px 1px no-repeat,
+      linear-gradient(var(--line), var(--line)) 100% 50% / 9px 1px no-repeat; }
+  .stage-tools { position: absolute; top: 18px; right: 18px; display: flex; gap: 6px; z-index: 2; }
+  .tool { width: 2.25rem; height: 2.25rem; display: grid; place-items: center; border: 1px solid var(--line); background: var(--sheet); border-radius: 2px; cursor: pointer; color: var(--muted); }
+  .tool:hover { color: var(--ink); border-color: var(--cobalt); }
+  .tool[aria-pressed="true"] { color: var(--cobalt); border-color: var(--cobalt); background: var(--tint); }
+  .hint { position: absolute; left: 20px; bottom: 16px; z-index: 2; font-family: var(--f-data); font-size: var(--t-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); pointer-events: none; transition: opacity 0.4s; }
+  .busy { position: absolute; right: 20px; bottom: 16px; z-index: 2; font-family: var(--f-data); font-size: var(--t-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--cobalt); }
+  .notes { position: absolute; left: 18px; top: 18px; right: 6.5rem; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; }
+  .note { background: var(--kiln-tint); color: var(--kiln); border: 1px solid currentColor; border-radius: 2px; padding: 4px 9px; font-size: var(--t-s); line-height: 1.3; max-width: 34rem; }
+  .nogl { position: absolute; inset: 0; display: grid; place-items: center; padding: 2rem; text-align: center; color: var(--muted); }
+
+  /* Schriftfeld */
+  .tb { grid-area: tb; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; border: 1px solid var(--line); border-top: 0; background: var(--hair); }
+  .tb div { padding: 6px 12px 7px; min-width: 0; background: var(--sheet); }
+  .tb dt, .lbl { font-family: var(--f-data); font-size: var(--t-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .tb dd { margin: 0; font-family: var(--f-data); font-weight: 500; font-size: var(--t-l); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tb dd small { font-size: var(--t-s); font-weight: 400; color: var(--muted); }
+  @media (max-width: 1240px) { .tb { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .tb dd.warn { color: var(--kiln); }
+  dl { margin: 0; }
+
+  /* Seitenleiste */
+  .side { grid-area: side; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); border: 1px solid var(--line); background: var(--sheet); }
+  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
+  .tab { padding: 0.7rem 0.25rem 0.6rem; border: 0; border-bottom: 2px solid transparent; background: none; cursor: pointer; font-family: var(--f-cond); font-weight: 600; font-size: var(--t-l); letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+  .tab + .tab { border-left: 1px solid var(--hair); }
+  .tab:hover { color: var(--ink); }
+  .tab[aria-selected="true"] { color: var(--cobalt); border-bottom-color: var(--cobalt); }
+  .panels { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+  .panel { padding: 14px 16px 22px; display: flex; flex-direction: column; gap: 16px; }
+  .group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .group > h2, .head { font-family: var(--f-cond); font-weight: 600; font-size: var(--t-m); letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink); display: flex; align-items: center; gap: 10px; }
+  .group > h2::after { content: ""; flex: 1; height: 1px; background: var(--hair); }
+  [hidden] { display: none !important; }
+  .help { color: var(--muted); font-size: var(--t-s); max-width: 60ch; }
+  .help b { color: var(--ink); font-weight: 600; }
+
+  /* Stellgrößen */
+  .field { display: grid; grid-template-columns: minmax(0, 7.6rem) minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; }
+  .field > label { font-size: var(--t-s); color: var(--ink); min-width: 0; overflow-wrap: anywhere; line-height: 1.2; }
+  .num { display: inline-flex; align-items: baseline; gap: 3px; border-bottom: 1px solid var(--line); padding: 1px 0; }
+  .num:focus-within { border-bottom-color: var(--cobalt); }
+  .num input { width: 3.5rem; border: 0; background: none; text-align: right; font-family: var(--f-data); font-weight: 500; font-size: var(--t-m); font-variant-numeric: tabular-nums; padding: 2px 0; -moz-appearance: textfield; appearance: textfield; outline: none; }
+  .num input::-webkit-outer-spin-button, .num input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .num span { font-family: var(--f-data); font-size: var(--t-s); color: var(--muted); min-width: 1.6rem; }
+  input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; min-width: 0; height: 1.75rem; background: none; margin: 0; cursor: pointer; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 2px; background: var(--line); }
+  input[type="range"]::-moz-range-track { height: 2px; background: var(--line); }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 0.95rem; height: 0.95rem; margin-top: calc(-0.475rem + 1px); border-radius: 50%; background: var(--sheet); border: 2px solid var(--cobalt); }
+  input[type="range"]::-moz-range-thumb { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--sheet); border: 2px solid var(--cobalt); }
+  input[type="range"]:hover::-webkit-slider-thumb, input[type="range"]:active::-webkit-slider-thumb { background: var(--cobalt); }
+  input[type="range"]:hover::-moz-range-thumb { background: var(--cobalt); }
+  input[type="color"] { -webkit-appearance: none; appearance: none; width: 1.9rem; height: 1.9rem; padding: 0; border: 1px solid var(--muted); border-radius: 50%; background: none; cursor: pointer; overflow: hidden; flex: none; }
+  input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+  input[type="color"]::-moz-color-swatch { border: 0; border-radius: 50%; }
+  select { min-height: 2.1rem; padding: 0 1.6rem 0 0.55rem; border: 1px solid var(--line); border-radius: 2px; background: var(--sheet); font-size: var(--t-s); max-width: 100%; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: var(--t-s); cursor: pointer; }
+  .check input { width: 1rem; height: 1rem; accent-color: var(--cobalt); margin: 0; }
+  .seg { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 2px; overflow: hidden; }
+  .seg button { border: 0; background: none; padding: 0.35rem 0.6rem; font-size: var(--t-s); cursor: pointer; color: var(--muted); min-height: 2rem; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--tint); color: var(--cobalt); font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; min-height: 2rem; padding: 0 0.65rem; border: 1px solid var(--line); border-radius: 999px; background: none; cursor: pointer; font-size: var(--t-s); }
+  a.chip { text-decoration: none; color: inherit; }
+  .chip:hover { border-color: var(--cobalt); color: var(--cobalt); }
+  .chip[aria-pressed="true"] { background: var(--tint); border-color: var(--cobalt); color: var(--cobalt); font-weight: 600; }
+  .rowline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+
+  /* Profilzeichnung */
+  .drawing { border: 1px solid var(--hair); background: var(--sheet); touch-action: pan-y; display: block; width: 100%; height: auto; max-height: 21rem; user-select: none; -webkit-user-select: none; }
+  .drawing text { font-family: var(--f-data); font-size: 11px; fill: var(--ink); font-variant-numeric: tabular-nums; }
+  .d-ink { fill: none; stroke: var(--ink); stroke-width: 1.3; stroke-linejoin: round; }
+  .d-thin { fill: none; stroke: var(--ink); stroke-width: 0.6; }
+  .d-axis { fill: none; stroke: var(--ink); stroke-width: 0.6; stroke-dasharray: 11 3 2 3; }
+  .d-hatch { stroke: var(--ink); stroke-width: 0.7; }
+  .d-arrow { fill: var(--ink); stroke: none; }
+  .d-warn { fill: none; stroke: var(--kiln); stroke-width: 4; stroke-linecap: round; opacity: 0.9; }
+  .d-handle { fill: var(--sheet); stroke: var(--cobalt); stroke-width: 1.8; cursor: grab; }
+  .d-handle.sel { fill: var(--cobalt); }
+  .d-hit { fill: transparent; cursor: grab; touch-action: none; }
+  .pts { width: 100%; border-collapse: collapse; font-size: var(--t-s); }
+  .pts th { text-align: right; font-family: var(--f-data); font-size: var(--t-xs); font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 2px 4px; }
+  .pts th:first-child, .pts td:first-child { text-align: left; }
+  .pts td { padding: 1px 4px; text-align: right; border-top: 1px solid var(--hair); }
+  .pts tr.sel td { background: var(--tint); }
+  .pts .x { border: 0; background: none; cursor: pointer; color: var(--muted); width: 1.9rem; height: 1.9rem; font-size: 1.1rem; line-height: 1; }
+  .pts .x:hover { color: var(--kiln); }
+  .pts .x[disabled] { visibility: hidden; }
+
+  /* Bänder */
+  .band { border: 1px solid var(--line); border-radius: 2px; min-width: 0; }
+  .band.sel { border-color: var(--cobalt); }
+  .band-head { display: flex; align-items: center; gap: 10px; padding: 7px 9px; }
+  .band-title { flex: 1; min-width: 0; text-align: left; border: 0; background: none; cursor: pointer; padding: 3px 0; display: flex; flex-direction: column; }
+  .band-title b { font-family: var(--f-cond); font-weight: 600; font-size: var(--t-l); letter-spacing: 0.05em; text-transform: uppercase; }
+  .band-title span { font-size: var(--t-xs); color: var(--muted); font-family: var(--f-data); letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .band.off .band-title { opacity: 0.5; }
+  .band-body { padding: 4px 10px 12px; display: flex; flex-direction: column; gap: 9px; border-top: 1px solid var(--hair); }
+  .icon { border: 0; background: none; cursor: pointer; width: 2rem; height: 2rem; display: grid; place-items: center; color: var(--muted); border-radius: 2px; flex: none; }
+  .icon:hover { color: var(--kiln); }
+  .icon svg { width: 1.05rem; height: 1.05rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .thumbs { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+  .thumb { position: relative; width: 4.4rem; flex: none; }
+  .thumb > button.pick { display: block; width: 100%; padding: 0; border: 1px solid var(--line); border-radius: 2px; background: var(--paper); cursor: pointer; overflow: hidden; }
+  .thumb.sel > button.pick { border-color: var(--cobalt); box-shadow: 0 0 0 1px var(--cobalt); }
+  .thumb canvas { display: block; width: 100%; aspect-ratio: 1; }
+  .thumb .tagx { display: block; text-align: center; font-family: var(--f-data); font-size: 0.625rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); line-height: 1.3; }
+  .thumb .cap { display: block; font-size: var(--t-xs); color: var(--muted); font-family: var(--f-data); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 2px; }
+  .thumb .rm { position: absolute; top: -7px; right: -7px; width: 1.35rem; height: 1.35rem; border-radius: 50%; border: 1px solid var(--line); background: var(--sheet); cursor: pointer; font-size: 0.85rem; line-height: 1; display: grid; place-items: center; color: var(--muted); padding: 0; }
+  .thumb .rm:hover { color: var(--kiln); border-color: var(--kiln); }
+  .drop { width: 4.4rem; aspect-ratio: 1; border: 1px dashed var(--cobalt); border-radius: 2px; position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-align: center; cursor: pointer; color: var(--cobalt); font-size: var(--t-xs); font-weight: 600; font-family: var(--f-data); line-height: 1.15; padding: 4px; background: var(--tint); flex: none; align-self: flex-start; }
+  .drop svg { width: 1.2rem; height: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .drop:hover { filter: brightness(0.97); }
+  /* Das Dateifeld liegt unsichtbar über der ganzen Kachel: der Klick trifft es direkt, ohne Umweg über ein Label */
+  .drop input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; font-size: 0; }
+  .drop input[type="file"]::file-selector-button { cursor: pointer; }
+  .drop:focus-within { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+  .drop span { pointer-events: none; }
+  .warnline { color: var(--kiln); }
+  .pastebox { border: 1px dashed var(--line); border-radius: 2px; min-height: 2.3rem; padding: 0.5rem 0.6rem; font-size: var(--t-s); color: var(--ink); background: var(--sheet); cursor: text; overflow: hidden; white-space: nowrap; caret-color: var(--cobalt); }
+  .pastebox:empty::before { content: attr(data-ph); color: var(--muted); }
+  .pastebox:focus { outline: none; border-style: solid; border-color: var(--cobalt); }
+  .sub { border-left: 2px solid var(--hair); padding-left: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .textrow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
+  .textrow input[type="text"] { min-width: 0; min-height: 2.1rem; padding: 0 0.55rem; border: 1px solid var(--line); border-radius: 2px; background: var(--sheet); font-size: var(--t-s); }
+  .textrow input[type="text"]::placeholder { color: var(--muted); }
+
+  /* Export */
+  .files { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hair); }
+  .files li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--hair); }
+  .dot { width: 0.95rem; height: 0.95rem; border-radius: 50%; border: 1px solid var(--muted); flex: none; }
+  .files .fn { font-family: var(--f-data); font-weight: 500; overflow-wrap: anywhere; line-height: 1.25; }
+  .files .meta { font-family: var(--f-data); font-size: var(--t-s); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+  .files .one { grid-column: 2 / -1; justify-self: start; }
+  .sum { font-family: var(--f-data); font-size: var(--t-s); color: var(--muted); font-variant-numeric: tabular-nums; }
+  ol.steps { margin: 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: 5px; font-size: var(--t-s); max-width: 60ch; }
+  .status { font-size: var(--t-s); color: var(--muted); min-height: 1.3em; }
+  .status.err { color: var(--kiln); }
+
+  .dragover .stage::before { border-color: var(--cobalt); border-width: 2px; }
+
+  @media (max-width: 880px) {
+    html, body { height: auto; }
+    .app { height: auto; display: block; }
+    .bar { margin-bottom: 10px; }
+    .work { display: flex; flex-direction: column; gap: 0; }
+    .stage { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; height: 42vh; height: 42svh; min-height: 230px; flex: none; box-shadow: 0 8px 14px -10px var(--shadow); }
+    .side { order: 1; display: block; border-top: 0; }
+    .tb { order: 2; margin-top: 12px; border-top: 1px solid var(--line); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bar { flex-wrap: nowrap; align-items: center; justify-content: space-between; }
+    .bar h1 { font-size: 1.25rem; min-width: 0; }
+    .bar .tag { display: none; }
+    .btn .long { display: none; }
+    .panels { overflow: visible; }
+    .hint { display: none; }
+    .field { grid-template-columns: minmax(0, 6.4rem) minmax(0, 1fr) auto; }
+    .textrow { grid-template-columns: minmax(0, 1fr) auto; }
+    .textrow input[type="text"] { grid-column: 1 / -1; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="app" id="app">
+  <header class="bar">
+    <h1>Motivvasen-Generator</h1>
+    <p class="tag">Bild hochladen, Vase formen, je Farbe eine STL-Datei für den Mehrfarbdruck.</p>
+    <button class="btn primary" id="dl-top" type="button">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10M5.5 9 10 13.5 14.5 9M4 16.5h12"/></svg>
+      <span class="long">STL herunterladen</span><span class="short">STL</span>
+    </button>
+  </header>
+
+  <main class="work">
+    <section class="stage" id="stage" aria-label="3D-Vorschau der Vase">
+      <canvas id="gl"></canvas>
+      <div class="notes" id="notes" aria-live="polite"></div>
+      <div class="stage-tools">
+        <button class="tool" id="btn-spin" type="button" aria-pressed="false" title="Automatisch drehen" aria-label="Automatisch drehen">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 10a6.5 6.5 0 1 1-2.1-4.8M16.6 3.2v3.6H13"/></svg>
+        </button>
+        <button class="tool" id="btn-home" type="button" title="Ansicht zurücksetzen" aria-label="Ansicht zurücksetzen">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="5.5"/><path d="M10 2v3.5M10 14.5V18M2 10h3.5M14.5 10H18"/></svg>
+        </button>
+      </div>
+      <p class="hint" id="hint">Ziehen dreht · Mausrad zoomt</p>
+      <div class="busy" id="busy" hidden>rechnet …</div>
+    </section>
+
+    <section class="tb" aria-label="Kennwerte">
+      <div><dl><dt>Abmessungen</dt><dd id="tb-size">–</dd></dl></div>
+      <div><dl><dt>Öffnung</dt><dd id="tb-top">–</dd></dl></div>
+      <div><dl><dt>Wand / Boden</dt><dd id="tb-wall">–</dd></dl></div>
+      <div><dl><dt>Inhalt</dt><dd id="tb-cap">–</dd></dl></div>
+      <div><dl><dt>Masse <span id="tb-mat"></span></dt><dd id="tb-mass">–</dd></dl></div>
+      <div><dl><dt>Überhang max.</dt><dd id="tb-over">–</dd></dl></div>
+    </section>
+
+    <aside class="side">
+      <nav class="tabs" role="tablist" aria-label="Einstellungen">
+        <button class="tab" role="tab" id="tab-bands" data-tab="bands" type="button" aria-selected="true">Motiv</button>
+        <button class="tab" role="tab" id="tab-form" data-tab="form" type="button" aria-selected="false">Form</button>
+        <button class="tab" role="tab" id="tab-print" data-tab="print" type="button" aria-selected="false">Druck</button>
+        <button class="tab" role="tab" id="tab-export" data-tab="export" type="button" aria-selected="false">Export</button>
+      </nav>
+      <div class="panels" id="panels">
+        <section class="panel" id="p-bands" role="tabpanel" aria-labelledby="tab-bands"></section>
+        <section class="panel" id="p-form" role="tabpanel" aria-labelledby="tab-form" hidden></section>
+        <section class="panel" id="p-print" role="tabpanel" aria-labelledby="tab-print" hidden></section>
+        <section class="panel" id="p-export" role="tabpanel" aria-labelledby="tab-export" hidden></section>
+      </div>
+    </aside>
+  </main>
+</div>
+<script id="core-src">
+/* Motivvasen-Generator – Geometrie-Kern (ohne DOM, läuft in Browser und Node)
+ *
+ * Aufbau des Netzes
+ * -----------------
+ * Die Vase ist ein Rotationskörper mit Außenprofil R(z). Die Außenhaut wird im
+ * Parameterraum (θ, z) vernetzt. Außerhalb der Zierbänder sind das einfache
+ * Ringe mit NC Segmenten. Bänder, die sich überschneiden oder dicht beieinander
+ * liegen, teilen sich eine Zone mit feinem Raster (NF = NC·BX Spalten). Jedes Band
+ * liefert ein Skalarfeld f(θ, z) > 0 für seine Fläche; je Rasterknoten bestimmt das
+ * oberste positive Band (nach Ebene) die Farbe. Gleiche Farben verschmelzen.
+ *
+ *   1. Quadtree: Bereiche mit einheitlicher Farbe werden zu großen Blättern, Zellen
+ *      mit Kontur per Marching Squares zerlegt (Zellen mit drei Farben per Marching
+ *      Triangles mit Dreierpunkt) → konforme, etikettierte 2D-Triangulierung.
+ *   2. Ausdünnen: Eckpunkte werden entfernt, solange die Kontur innerhalb der
+ *      Toleranz bleibt und kein Dreieck die Sehnenabweichung überschreitet.
+ *   3. Dieselbe 2D-Triangulierung wird auf mehreren radialen Lagen ausgegeben
+ *      (R, R−Tiefe, R+Überstand). Dadurch passen Körper und Einlagen exakt, und
+ *      jedes Teil ist für sich ein geschlossenes, orientiertes 2-mannigfaltiges Netz.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.VaseCore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const PADZ = 0.6;          // Höhe der erzwungen motivfreien Randreihe eines Bandes [mm]
+  const MARG = 0.3;          // Abstand Motivfenster → Randreihe [mm]
+  const TMIN = 0.04;         // Konturpunkte nie näher als 4 % an einen Knoten (keine entarteten Dreiecke)
+  const HMIN = 0.004;        // kleinste Dreieckshöhe, die das Ausdünnen erzeugen darf [mm]
+
+  // Glättungsgruppen (für die Vorschau-Normalen)
+  const G_SKIN = 0, G_POCKET = 1, G_WALL = 2, G_INNER = 3, G_BOTTOM = 4, G_RIM = 5, G_FLOOR = 6;
+
+  function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+
+  /* ------------------------------------------------------------------ Netz */
+
+  class Mesh {
+    constructor() {
+      this.pos = new Float32Array(3 * 8192);
+      this.nv = 0;
+      this.tri = new Uint32Array(3 * 16384);
+      this.grp = new Uint8Array(16384);
+      this.nt = 0;
+    }
+    vert(x, y, z) {
+      const o = 3 * this.nv;
+      if (o + 3 > this.pos.length) {
+        const n = new Float32Array(this.pos.length * 2); n.set(this.pos); this.pos = n;
+      }
+      this.pos[o] = x; this.pos[o + 1] = y; this.pos[o + 2] = z;
+      return this.nv++;
+    }
+    face(a, b, c, g) {
+      const o = 3 * this.nt;
+      if (o + 3 > this.tri.length) {
+        const n = new Uint32Array(this.tri.length * 2); n.set(this.tri); this.tri = n;
+        const m = new Uint8Array(this.grp.length * 2); m.set(this.grp); this.grp = m;
+      }
+      this.tri[o] = a; this.tri[o + 1] = b; this.tri[o + 2] = c;
+      this.grp[this.nt++] = g;
+    }
+    volume() {
+      const p = this.pos, t = this.tri; let v = 0;
+      for (let i = 0, n = 3 * this.nt; i < n; i += 3) {
+        const a = 3 * t[i], b = 3 * t[i + 1], c = 3 * t[i + 2];
+        v += p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1])
+           - p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c])
+           + p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]);
+      }
+      return v / 6;
+    }
+    finish() {
+      return {
+        positions: this.pos.slice(0, 3 * this.nv),
+        indices: this.tri.slice(0, 3 * this.nt),
+        groups: this.grp.slice(0, this.nt),
+      };
+    }
+  }
+
+  /* ------------------------------------------- 2D-Triangulierung mit Ausdünnung */
+
+  const MAXV = 96;
+  const sFrom = new Int32Array(MAXV), sTo = new Int32Array(MAXV), sTri = new Int32Array(MAXV), sLab = new Uint8Array(MAXV);
+  const rx = new Float64Array(MAXV), ry = new Float64Array(MAXV), poly = new Int32Array(MAXV + 2);
+  const oA = new Int32Array(2 * MAXV), oB = new Int32Array(2 * MAXV), oC = new Int32Array(2 * MAXV), oL = new Uint8Array(2 * MAXV);
+  let nOut = 0;
+
+  function earQuality(a, b, c, Lu, Lv) {
+    const ux = rx[b] - rx[a], uy = ry[b] - ry[a], wx = rx[c] - rx[b], wy = ry[c] - ry[b];
+    const cr = ux * wy - uy * wx;
+    if (cr <= 0) return 0;
+    const xa = rx[a], xb = rx[b], xc = rx[c], ya = ry[a], yb = ry[b], yc = ry[c];
+    if (Math.max(xa, xb, xc) - Math.min(xa, xb, xc) > Lu || Math.max(ya, yb, yc) - Math.min(ya, yb, yc) > Lv) return 0;
+    const tx = xa - xc, ty = ya - yc;
+    const m2 = Math.max(ux * ux + uy * uy, wx * wx + wy * wy, tx * tx + ty * ty);
+    if (cr * cr < HMIN * HMIN * m2) return 0;
+    return cr / m2;
+  }
+  function inTri(w, a, b, c) {
+    const E = -1e-9, x = rx[w], y = ry[w];
+    return (rx[b] - rx[a]) * (y - ry[a]) - (ry[b] - ry[a]) * (x - rx[a]) >= E
+        && (rx[c] - rx[b]) * (y - ry[b]) - (ry[c] - ry[b]) * (x - rx[b]) >= E
+        && (rx[a] - rx[c]) * (y - ry[c]) - (ry[a] - ry[c]) * (x - rx[c]) >= E;
+  }
+
+  /** Konforme, etikettierte Dreieckszerlegung eines in x periodischen Streifens. Etikett 1 = Körper, ab 2 = Farben. */
+  class Tri2 {
+    constructor(period) {
+      this.C = period; this.half = period / 2;
+      const cv = 4096, ct = 8192;
+      this.vx = new Float64Array(cv); this.vy = new Float64Array(cv);
+      this.vref = new Int32Array(cv); this.vring = new Int32Array(cv);
+      this.vfix = new Uint8Array(cv); this.vdirty = new Uint8Array(cv);
+      this.verr = new Float32Array(cv); this.vhead = new Int32Array(cv);
+      this.nv = 0;
+      this.tv = new Int32Array(3 * ct); this.tl = new Uint8Array(ct);
+      this.cnext = new Int32Array(3 * ct); this.cprev = new Int32Array(3 * ct);
+      this.nt = 0; this.free = []; this.alive = 0;
+    }
+    addVert(x, y, ref, ringVert) {
+      if (this.nv === this.vx.length) {
+        const n = this.nv * 2, g = (A, old) => { const a = new A(n); a.set(old); return a; };
+        this.vx = g(Float64Array, this.vx); this.vy = g(Float64Array, this.vy);
+        this.vref = g(Int32Array, this.vref); this.vring = g(Int32Array, this.vring);
+        this.vfix = g(Uint8Array, this.vfix); this.vdirty = g(Uint8Array, this.vdirty);
+        this.verr = g(Float32Array, this.verr); this.vhead = g(Int32Array, this.vhead);
+      }
+      const k = this.nv++;
+      this.vx[k] = x; this.vy[k] = y; this.vref[k] = ref; this.vring[k] = ringVert;
+      this.vfix[k] = ringVert >= 0 ? 1 : 0; this.vdirty[k] = 1; this.verr[k] = 0; this.vhead[k] = -1;
+      return k;
+    }
+    addTri(a, b, c, lab) {
+      let t;
+      if (this.free.length) t = this.free.pop();
+      else {
+        if (this.nt === this.tl.length) {
+          const n = this.nt * 2;
+          let x = new Int32Array(3 * n); x.set(this.tv); this.tv = x;
+          x = new Int32Array(3 * n); x.set(this.cnext); this.cnext = x;
+          x = new Int32Array(3 * n); x.set(this.cprev); this.cprev = x;
+          const y = new Uint8Array(n); y.set(this.tl); this.tl = y;
+        }
+        t = this.nt++;
+      }
+      const o = 3 * t, tv = this.tv;
+      tv[o] = a; tv[o + 1] = b; tv[o + 2] = c; this.tl[t] = lab;
+      for (let k = 0; k < 3; k++) {
+        const v = tv[o + k], cn = o + k, h = this.vhead[v];
+        this.cnext[cn] = h; this.cprev[cn] = -1;
+        if (h >= 0) this.cprev[h] = cn;
+        this.vhead[v] = cn;
+      }
+      this.alive++;
+      return t;
+    }
+    delTri(t) {
+      const o = 3 * t;
+      for (let k = 0; k < 3; k++) {
+        const cn = o + k, v = this.tv[cn], p = this.cprev[cn], n = this.cnext[cn];
+        if (p >= 0) this.cnext[p] = n; else this.vhead[v] = n;
+        if (n >= 0) this.cprev[n] = p;
+      }
+      this.tl[t] = 0; this.free.push(t); this.alive--;
+    }
+
+    // Ohrabschneiden des Polygons poly[0..m) (Indizes in den Stern); Ergebnis in oA/oB/oC/oL
+    _clip(m, lab) {
+      const Lu = this.Lu, Lv = this.Lv;
+      while (m > 3) {
+        let best = -1, bestQ = 0;
+        for (let i = 0; i < m; i++) {
+          const a = poly[i === 0 ? m - 1 : i - 1], b = poly[i], c = poly[i + 1 === m ? 0 : i + 1];
+          const q = earQuality(a, b, c, Lu, Lv);
+          if (q <= bestQ) continue;
+          let ok = true;
+          for (let k = 0; k < m; k++) {
+            const w = poly[k];
+            if (w === a || w === b || w === c) continue;
+            if (inTri(w, a, b, c)) { ok = false; break; }
+          }
+          if (ok) { bestQ = q; best = i; }
+        }
+        if (best < 0) return false;
+        oA[nOut] = poly[best === 0 ? m - 1 : best - 1]; oB[nOut] = poly[best]; oC[nOut] = poly[best + 1 === m ? 0 : best + 1]; oL[nOut++] = lab;
+        for (let k = best; k < m - 1; k++) poly[k] = poly[k + 1];
+        m--;
+      }
+      if (earQuality(poly[0], poly[1], poly[2], Lu, Lv) <= 0) return false;
+      oA[nOut] = poly[0]; oB[nOut] = poly[1]; oC[nOut] = poly[2]; oL[nOut++] = lab;
+      return true;
+    }
+
+    /** Entfernt Eckpunkt V und füllt das Loch neu. 0 = nicht zuständig, 1 = abgelehnt, 2 = entfernt. */
+    tryRemove(V, contourOnly) {
+      const tv = this.tv, tl = this.tl;
+      let n = 0;
+      for (let c = this.vhead[V]; c >= 0; c = this.cnext[c]) {
+        if (n === MAXV) return 1;
+        const t = (c / 3) | 0, k = c - 3 * t;
+        sFrom[n] = tv[3 * t + (k + 1) % 3]; sTo[n] = tv[3 * t + (k + 2) % 3]; sLab[n] = tl[t]; sTri[n] = t; n++;
+      }
+      if (n < 3) return 1;
+      // Dreiecke in Umlaufreihenfolge bringen
+      for (let i = 1; i < n; i++) {
+        const want = sTo[i - 1]; let e = -1;
+        for (let q = i; q < n; q++) if (sFrom[q] === want) { e = q; break; }
+        if (e < 0) return 1;
+        if (e !== i) {
+          let s = sFrom[i]; sFrom[i] = sFrom[e]; sFrom[e] = s;
+          s = sTo[i]; sTo[i] = sTo[e]; sTo[e] = s;
+          s = sTri[i]; sTri[i] = sTri[e]; sTri[e] = s;
+          s = sLab[i]; sLab[i] = sLab[e]; sLab[e] = s;
+        }
+      }
+      if (sTo[n - 1] !== sFrom[0]) return 1;
+      let changes = 0, p = -1, q = -1;
+      for (let i = 0; i < n; i++) {
+        if (sLab[i] !== sLab[i === 0 ? n - 1 : i - 1]) { if (changes === 0) p = i; else q = i; changes++; }
+      }
+      if (changes !== 0 && changes !== 2) return 1;
+      if (changes === 0 && contourOnly) return 0;
+      const x0 = this.vx[V], y0 = this.vy[V], half = this.half, C = this.C;
+      for (let i = 0; i < n; i++) {
+        let dx = this.vx[sFrom[i]] - x0;
+        if (dx > half) dx -= C; else if (dx < -half) dx += C;
+        rx[i] = dx; ry[i] = this.vy[sFrom[i]] - y0;
+      }
+      nOut = 0;
+      if (changes === 0) {
+        for (let i = 0; i < n; i++) poly[i] = i;
+        if (!this._clip(n, sLab[0])) return 1;
+      } else {
+        // V liegt auf der Kontur zwischen A = Ring[p] und C = Ring[q]
+        const ax = rx[p], ay = ry[p], cx = rx[q], cy = ry[q], ex = cx - ax, ey = cy - ay;
+        if (Math.abs(ex) > this.Lu || Math.abs(ey) > this.Lv) return 1;
+        const l2 = ex * ex + ey * ey;
+        if (l2 < 1e-12) return 1;
+        let tt = -(ax * ex + ay * ey) / l2; tt = tt < 0 ? 0 : tt > 1 ? 1 : tt;
+        const dist = Math.hypot(ax + tt * ex, ay + tt * ey);
+        const pred = sLab[p] > sLab[q] ? q : p, vp = sFrom[pred];       // höheres Etikett liegt links der Laufrichtung
+        const nerr = Math.max(this.verr[vp], this.verr[V]) + dist;
+        if (nerr > this.tol) return 1;
+        // Die neue Kante A–C muss im Stern liegen
+        const cr = ax * cy - ay * cx;
+        if (Math.abs(cr) < 1e-9) { if (ax * cx + ay * cy >= 0) return 1; }
+        else if (cr > 0) { for (let i = p + 1; i < q; i++) if (ex * (ry[i] - ay) - ey * (rx[i] - ax) > -1e-9) return 1; }
+        else { for (let i = q + 1; i < p + n; i++) { const k = i % n; if (ey * (rx[k] - cx) - ex * (ry[k] - cy) > -1e-9) return 1; } }
+        let m = 0;
+        for (let i = p; i <= q; i++) poly[m++] = i;
+        if (m >= 3 && !this._clip(m, sLab[p])) return 1;
+        m = 0;
+        for (let i = q; i <= p + n; i++) poly[m++] = i % n;
+        if (m >= 3 && !this._clip(m, sLab[q])) return 1;
+        this.verr[vp] = nerr;
+      }
+      for (let i = 0; i < n; i++) this.delTri(sTri[i]);
+      for (let i = 0; i < nOut; i++) this.addTri(sFrom[oA[i]], sFrom[oB[i]], sFrom[oC[i]], oL[i]);
+      for (let i = 0; i < n; i++) this.vdirty[sFrom[i]] = 1;
+      return 2;
+    }
+
+    /** Lu/Lv: größte Dreiecksausdehnung in Umfangs-/Höhenrichtung, tol: zulässige Konturabweichung [mm]. */
+    decimate(Lu, Lv, tol) {
+      this.Lu = Lu; this.Lv = Lv; this.tol = tol;
+      let removed = 0, contourOnly = true;
+      for (let pass = 0; pass < 24; pass++) {
+        let cnt = 0;
+        for (let v = 0; v < this.nv; v++) {
+          if (!this.vdirty[v] || this.vfix[v] || this.vhead[v] < 0) continue;
+          const r = this.tryRemove(v, contourOnly);
+          if (r) this.vdirty[v] = 0;
+          if (r === 2) cnt++;
+        }
+        removed += cnt;
+        if (!cnt) { if (contourOnly) contourOnly = false; else break; }
+      }
+      return removed;
+    }
+  }
+
+  /* --------------------------------------------------------------- Profil */
+
+  function endSlope(h0, h1, d0, d1) {
+    let s = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1);
+    if (s * d0 <= 0) s = 0;
+    else if (d0 * d1 <= 0 && Math.abs(s) > 3 * Math.abs(d0)) s = 3 * d0;
+    return s;
+  }
+
+  /** Formtreue kubische Interpolation (PCHIP): kein Überschwingen, Extrema nur an Stützpunkten. */
+  function pchip(z, r) {
+    const n = z.length;
+    const h = new Float64Array(n - 1), d = new Float64Array(n - 1), m = new Float64Array(n);
+    for (let i = 0; i < n - 1; i++) { h[i] = z[i + 1] - z[i]; d[i] = (r[i + 1] - r[i]) / h[i]; }
+    if (n === 2) { m[0] = m[1] = d[0]; }
+    else {
+      for (let i = 1; i < n - 1; i++) {
+        if (d[i - 1] * d[i] <= 0) m[i] = 0;
+        else {
+          const w1 = 2 * h[i] + h[i - 1], w2 = h[i] + 2 * h[i - 1];
+          m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i]);
+        }
+      }
+      m[0] = endSlope(h[0], h[1], d[0], d[1]);
+      m[n - 1] = endSlope(h[n - 2], h[n - 3], d[n - 2], d[n - 3]);
+    }
+    function seg(q) { let k = 0; while (k < n - 2 && q > z[k + 1]) k++; return k; }
+    return {
+      f(q) {
+        q = clamp(q, z[0], z[n - 1]);
+        const k = seg(q), t = (q - z[k]) / h[k], t2 = t * t, t3 = t2 * t;
+        return (2 * t3 - 3 * t2 + 1) * r[k] + (t3 - 2 * t2 + t) * h[k] * m[k]
+             + (-2 * t3 + 3 * t2) * r[k + 1] + (t3 - t2) * h[k] * m[k + 1];
+      },
+      df(q) {
+        q = clamp(q, z[0], z[n - 1]);
+        const k = seg(q), t = (q - z[k]) / h[k], t2 = t * t;
+        return (6 * t2 - 6 * t) / h[k] * r[k] + (3 * t2 - 4 * t + 1) * m[k]
+             + (-6 * t2 + 6 * t) / h[k] * r[k + 1] + (3 * t2 - 2 * t) * m[k + 1];
+      },
+    };
+  }
+
+  /**
+   * Profil aus Stützpunkten [{v: 0..1 (Anteil der Höhe), r: Radius mm}].
+   * Liefert R(z), R'(z), Innenradius Rin(z) (Wand überall mindestens `wall` dick,
+   * senkrecht zur Oberfläche gemessen) sowie Kennwerte.
+   */
+  function makeProfile(points, H, wall) {
+    const P = points.map(p => ({ z: clamp(+p.v, 0, 1) * H, r: Math.max(1, +p.r) })).sort((a, b) => a.z - b.z);
+    const z = [], r = [];
+    for (const p of P) {
+      if (z.length && p.z - z[z.length - 1] < 1e-4 * H) continue;
+      z.push(p.z); r.push(p.r);
+    }
+    if (!z.length) { z.push(0); r.push(30); }
+    if (z[0] > 0) { z.unshift(0); r.unshift(r[0]); }
+    if (z[z.length - 1] < H) { z.push(H); r.push(r[r.length - 1]); }
+    const sp = pchip(Float64Array.from(z), Float64Array.from(r));
+
+    const M = 1537, step = H / (M - 1);
+    const Rt = new Float64Array(M);
+    let rmax = 0, rmin = Infinity, zAtMax = 0, maxSlope = 0, zAtSlope = 0;
+    for (let k = 0; k < M; k++) {
+      const q = k * step, v = sp.f(q);
+      Rt[k] = v;
+      if (v > rmax) { rmax = v; zAtMax = q; }
+      if (v < rmin) rmin = v;
+      const s = Math.abs(sp.df(q));
+      if (s > maxSlope) { maxSlope = s; zAtSlope = q; }
+    }
+    const Rtab = q => {
+      const x = clamp(q / step, 0, M - 1), k = Math.min(M - 2, x | 0), t = x - k;
+      return Rt[k] + t * (Rt[k + 1] - Rt[k]);
+    };
+    // Innenkontur = Erosion der Außenkontur mit einem Kreis vom Radius `wall`
+    const K = 12;
+    const It = new Float64Array(M);
+    for (let k = 0; k < M; k++) {
+      const q = k * step; let v = Infinity;
+      for (let s = -K; s <= K; s++) {
+        const dz = wall * s / K, zz = q + dz;
+        if (zz < 0 || zz > H) continue;
+        const c = Rtab(zz) - Math.sqrt(Math.max(0, wall * wall - dz * dz));
+        if (c < v) v = c;
+      }
+      It[k] = Math.max(0.5, v);
+    }
+    const Rin = q => {
+      const x = clamp(q / step, 0, M - 1), k = Math.min(M - 2, x | 0), t = x - k;
+      return It[k] + t * (It[k + 1] - It[k]);
+    };
+    return {
+      H, R: sp.f, dR: sp.df, Rtab, Rin, rmax, rmin, zAtMax,
+      overhangDeg: Math.atan(maxSlope) * 180 / Math.PI, zAtOverhang: zAtSlope,
+    };
+  }
+
+  /** Krümmungsangepasste Ringhöhen zwischen z0 und z1 (ohne z0, mit z1): Sehnenfehler ≤ eps. */
+  function rowsBetween(radius, z0, z1, eps, H) {
+    const len = z1 - z0;
+    if (len < 1e-6) return [];
+    const m = Math.max(4, Math.ceil(len / 0.25)), dz = len / m, h = 0.4;
+    const cum = new Float64Array(m + 1);
+    let maxK = 0;
+    for (let k = 0; k < m; k++) {
+      const z = clamp(z0 + (k + 0.5) * dz, h, H - h);
+      const r0 = radius(z - h), r1 = radius(z), r2 = radius(z + h);
+      const d1 = (r2 - r0) / (2 * h), d2 = (r2 - 2 * r1 + r0) / (h * h);
+      const sl = Math.sqrt(1 + d1 * d1), kappa = Math.abs(d2) / (sl * sl * sl);
+      if (kappa > maxK) maxK = kappa;
+      const ds = clamp(Math.sqrt(8 * eps / Math.max(kappa, 1e-9)), 0.5, 4);
+      cum[k + 1] = cum[k] + dz * sl / ds;
+    }
+    const n = Math.max(1, Math.ceil(cum[m] - 1e-9)), out = [];
+    let k = 0;
+    for (let i = 1; i < n; i++) {
+      const target = cum[m] * i / n;
+      while (cum[k + 1] < target) k++;
+      out.push(z0 + (k + (target - cum[k]) / (cum[k + 1] - cum[k])) * dz);
+    }
+    out.push(z1);
+    out.maxCurvature = maxK;
+    return out;
+  }
+
+  /* ---------------------------------------------------------- Bildaufbereitung */
+
+  function boxBlur1(src, dst, w, h, r, horizontal) {
+    const n = horizontal ? w : h, lines = horizontal ? h : w, stride = horizontal ? 1 : w, inv = 1 / (2 * r + 1);
+    for (let l = 0; l < lines; l++) {
+      const base = horizontal ? l * w : l;
+      let acc = 0;
+      for (let k = -r; k <= r; k++) acc += src[base + clamp(k, 0, n - 1) * stride];
+      for (let k = 0; k < n; k++) {
+        dst[base + k * stride] = acc * inv;
+        acc += src[base + Math.min(n - 1, k + r + 1) * stride] - src[base + Math.max(0, k - r) * stride];
+      }
+    }
+  }
+  function gaussBlur(a, w, h, sigma) {
+    if (sigma < 0.3) return a;
+    const n = 3, wi = Math.sqrt(12 * sigma * sigma / n + 1);
+    let wl = Math.floor(wi); if (wl % 2 === 0) wl--;
+    const m = Math.round((12 * sigma * sigma - n * wl * wl - 4 * n * wl - 3 * n) / (-4 * wl - 4));
+    const tmp = new Float32Array(a.length);
+    for (let i = 0; i < n; i++) {
+      const r = ((i < m ? wl : wl + 2) - 1) >> 1;
+      if (r < 1) continue;
+      boxBlur1(a, tmp, w, h, r, true);
+      boxBlur1(tmp, a, w, h, r, false);
+    }
+    return a;
+  }
+
+  // Exakte euklidische Distanztransformation (Felzenszwalb/Huttenlocher), quadrierte Abstände
+  function edt2(feature, w, h) {
+    const INF = 1e20, n = Math.max(w, h);
+    const g = new Float64Array(w * h);
+    const f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), zz = new Float64Array(n + 1);
+    function pass(len) {
+      let k = 0; v[0] = 0; zz[0] = -INF; zz[1] = INF;
+      for (let q = 1; q < len; q++) {
+        let s;
+        for (;;) {
+          const p = v[k];
+          s = ((f[q] + q * q) - (f[p] + p * p)) / (2 * q - 2 * p);
+          if (s <= zz[k] && k > 0) k--; else break;
+        }
+        k++; v[k] = q; zz[k] = s; zz[k + 1] = INF;
+      }
+      k = 0;
+      for (let q = 0; q < len; q++) {
+        while (zz[k + 1] < q) k++;
+        const p = v[k]; d[q] = (q - p) * (q - p) + f[p];
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      for (let y = 0; y < h; y++) f[y] = feature[y * w + x] ? 0 : INF;
+      pass(h);
+      for (let y = 0; y < h; y++) g[y * w + x] = d[y];
+    }
+    for (let y = 0; y < h; y++) {
+      const o = y * w;
+      for (let x = 0; x < w; x++) f[x] = g[o + x];
+      pass(w);
+      for (let x = 0; x < w; x++) g[o + x] = d[x];
+    }
+    return g;
+  }
+
+  function otsu(ink) {
+    const hist = new Float64Array(256);
+    for (let i = 0; i < ink.length; i++) hist[clamp((ink[i] * 255 + 0.5) | 0, 0, 255)]++;
+    const total = ink.length; let sum = 0;
+    for (let i = 0; i < 256; i++) sum += i * hist[i];
+    let sumB = 0, wB = 0, best = 0, thr = 127;
+    for (let i = 0; i < 256; i++) {
+      wB += hist[i]; if (!wB) continue;
+      const wF = total - wB; if (!wF) break;
+      sumB += i * hist[i];
+      const mB = sumB / wB, mF = (sum - sumB) / wF, v = wB * wF * (mB - mF) * (mB - mF);
+      if (v > best) { best = v; thr = i; }
+    }
+    return clamp((thr + 0.5) / 255, 0.08, 0.92);
+  }
+
+  /** Farbe und Gleichmäßigkeit des Bildrands (dort wird der Hintergrund vermutet). */
+  function borderStats(rgba, w, h) {
+    const bw = Math.max(1, Math.round(Math.min(w, h) * 0.03));
+    const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+    const idx = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (x >= bw && x < w - bw && y >= bw && y < h - bw) { x = w - bw - 1; continue; }
+      const o = 4 * (y * w + x); idx.push(o);
+      hist[0][rgba[o]]++; hist[1][rgba[o + 1]]++; hist[2][rgba[o + 2]]++;
+    }
+    const med = hh => { let acc = 0; for (let i = 0; i < 256; i++) { acc += hh[i]; if (acc * 2 >= idx.length) return i; } return 255; };
+    const r = med(hist[0]), g = med(hist[1]), b = med(hist[2]);
+    let near = 0, lum = 0;
+    for (const o of idx) {
+      const dr = rgba[o] - r, dg = rgba[o + 1] - g, db = rgba[o + 2] - b;
+      if (dr * dr + dg * dg + db * db < 34 * 34) near++;
+      lum += (0.2126 * rgba[o] + 0.7152 * rgba[o + 1] + 0.0722 * rgba[o + 2]) / 255;
+    }
+    return { r, g, b, uniform: near / idx.length, lum: lum / idx.length };
+  }
+
+  /**
+   * Erkennt, woran das Motiv im Bild zu erkennen ist:
+   * 'alpha' (alles Deckende), 'bg' (alles, was sich vom einfarbigen Rand abhebt), sonst 'dark' oder 'light'.
+   */
+  function detectMode(rgba, w, h) {
+    let transparent = 0;
+    for (let i = 3; i < rgba.length; i += 4) if (rgba[i] < 128) transparent++;
+    if (transparent > 0.02 * w * h) return 'alpha';
+    const st = borderStats(rgba, w, h);
+    if (st.uniform >= 0.8) return 'bg';
+    return st.lum < 0.45 ? 'light' : 'dark';
+  }
+
+  /**
+   * RGBA-Bild → vorzeichenbehaftetes Distanzfeld des Motivs (in Pixeln, innen positiv).
+   * opts: { mode: 'auto'|'bg'|'dark'|'light'|'alpha', threshold: 0..1 | null (auto), smooth: Sigma in px }
+   */
+  function prepareImage(rgba, w, h, opts) {
+    opts = opts || {};
+    const mode = (!opts.mode || opts.mode === 'auto') ? detectMode(rgba, w, h) : opts.mode;
+    const n = w * h, ink = new Float32Array(n);
+    if (mode === 'bg') {
+      // Abstand zur Randfarbe, auf den größten vorkommenden Abstand normiert
+      const st = borderStats(rgba, w, h), hist = new Uint32Array(512);
+      for (let i = 0, o = 0; i < n; i++, o += 4) {
+        const dr = rgba[o] - st.r, dg = rgba[o + 1] - st.g, db = rgba[o + 2] - st.b;
+        const d = Math.sqrt(dr * dr + dg * dg + db * db) / 441.7 * (rgba[o + 3] / 255);
+        ink[i] = d; hist[Math.min(511, (d * 511) | 0)]++;
+      }
+      let acc = 0, top = 511;
+      for (; top > 0; top--) { acc += hist[top]; if (acc > 0.005 * n) break; }
+      const scale = 1 / Math.max(0.12, top / 511);
+      for (let i = 0; i < n; i++) ink[i] = Math.min(1, ink[i] * scale);
+    } else {
+      for (let i = 0, o = 0; i < n; i++, o += 4) {
+        const a = rgba[o + 3] / 255;
+        const L = (0.2126 * rgba[o] + 0.7152 * rgba[o + 1] + 0.0722 * rgba[o + 2]) / 255;
+        ink[i] = mode === 'alpha' ? a : mode === 'light' ? L * a : (1 - L) * a;
+      }
+    }
+    gaussBlur(ink, w, h, opts.smooth == null ? 1 : opts.smooth);
+    const autoThreshold = mode === 'alpha' ? 0.5 : otsu(ink);
+    const thr = opts.threshold == null ? autoThreshold : clamp(opts.threshold, 0.01, 0.99);
+    const mask = new Uint8Array(n), inv = new Uint8Array(n);
+    let x0 = w, y0 = h, x1 = -1, y1 = -1, count = 0;
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+      if (ink[i] > thr) {
+        mask[i] = 1; count++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      } else inv[i] = 1;
+    }
+    const dOut = edt2(mask, w, h);   // Abstand zum nächsten Motivpixel
+    const dIn = edt2(inv, w, h);     // Abstand zum nächsten Hintergrundpixel
+    const sdf = new Float32Array(n), lim = w + h;
+    for (let i = 0; i < n; i++) {
+      sdf[i] = mask[i] ? Math.min(lim, Math.sqrt(dIn[i]) - 0.5) : -Math.min(lim, Math.sqrt(dOut[i]) - 0.5);
+    }
+    // leichte Glättung nimmt dem Distanzfeld die Pixeltreppe
+    const tmp = new Float32Array(n);
+    boxBlur1(sdf, tmp, w, h, 1, true);
+    boxBlur1(tmp, sdf, w, h, 1, false);
+    return {
+      w, h, sdf, mask, mode, threshold: thr, autoThreshold,
+      coverage: count / n,
+      bbox: count ? { x0, y0, x1: x1 + 1, y1: y1 + 1 } : null,
+    };
+  }
+
+  function sampleSdf(img, px, py) {
+    const w = img.w, h = img.h;
+    const x = clamp(px, 0, w - 1), y = clamp(py, 0, h - 1);
+    const xi = Math.min(w - 2, x | 0), yi = Math.min(h - 2, y | 0), tx = x - xi, ty = y - yi;
+    const o = yi * w + xi, s = img.sdf;
+    const a = s[o] + tx * (s[o + 1] - s[o]), b = s[o + w] + tx * (s[o + w + 1] - s[o + w]);
+    return a + ty * (b - a);
+  }
+
+  /* ------------------------------------------------------------- Bandfelder */
+
+  function bandWindowHeight(b) {
+    if (b.kind === 'dots') return Math.max(1, b.rows | 0) * b.dotH + (Math.max(1, b.rows | 0) - 1) * Math.max(0, b.gap || 0);
+    return b.height;
+  }
+
+  /** Lage des Bandfensters [lo, hi] in mm; null, wenn das Band keine Höhe hat. */
+  function bandSpan(b, H) {
+    const edge = PADZ + MARG;
+    let h = bandWindowHeight(b);
+    if (!(h > 0)) return null;
+    h = Math.min(h, H - 2 * edge);
+    if (h < 0.3) return { lo: 0, hi: 0, tooSmall: true };
+    const c = clamp(b.pos * H, edge + h / 2, H - edge - h / 2);
+    return { lo: c - h / 2, hi: c + h / 2 };
+  }
+
+  /**
+   * Verteilt die Bänder über die Höhe. Bänder, die sich überschneiden oder näher als zwei Randreihen
+   * beieinander liegen, teilen sich eine Zone; dort werden ihre Felder zusammengeführt. Gekürzt wird nichts.
+   */
+  function layoutBands(bands, H, warnings) {
+    const sep = 2 * (PADZ + MARG), items = [];
+    bands.forEach((b, idx) => {
+      if (!b || b.off) return;
+      const sp = bandSpan(b, H);
+      if (!sp) return;
+      if (sp.tooSmall) { warnings.push({ code: 'band_dropped', band: idx }); return; }
+      const layer = +b.layer;
+      items.push({ band: b, idx, lo: sp.lo, hi: sp.hi, zc: (sp.lo + sp.hi) / 2, layer: isFinite(layer) ? layer : 0 });
+    });
+    items.sort((a, b) => a.lo - b.lo);
+    const zs = [];
+    for (const it of items) {
+      const z = zs[zs.length - 1];
+      if (z && it.lo - z.hi < sep - 1e-9) { z.members.push(it); z.hi = Math.max(z.hi, it.hi); }
+      else zs.push({ members: [it], lo: it.lo, hi: it.hi });
+    }
+    zs.forEach((z, k) => {
+      z.members.sort((a, b) => a.layer - b.layer || a.idx - b.idx);      // aufsteigend: das letzte Band liegt oben
+      z.zc = (z.lo + z.hi) / 2;
+      z.zA = z.lo - MARG; z.zB = z.hi + MARG; z.zLo = z.zA - PADZ; z.zHi = z.zB + PADZ;
+      const prevTop = k ? zs[k - 1].zHi : 0;
+      if (z.zLo - prevTop < 0.4) z.zLo = prevTop;         // schmale Reststreifen der Randreihe zuschlagen
+    });
+    if (zs.length) { const z = zs[zs.length - 1]; if (H - z.zHi < 0.4) z.zHi = H; }
+    // Sicherheitsnetz: jede Randreihe muss eine echte Höhe haben
+    return zs.filter(z => {
+      if (z.zA - z.zLo > 0.05 && z.zHi - z.zB > 0.05 && z.zLo >= -1e-9 && z.zHi <= H + 1e-9) return true;
+      for (const m of z.members) warnings.push({ code: 'band_dropped', band: m.idx });
+      return false;
+    });
+  }
+
+  function wrap01(s) { s -= Math.floor(s); return s; }
+
+  // Abstand Punkt–Strecke
+  function distSeg(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    let t = l2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = px - ax - t * dx, ey = py - ay - t * dy;
+    return Math.sqrt(ex * ex + ey * ey);
+  }
+
+  /** Linienmuster (eine Periode als Polylinie in mm) → Feld. square: Gehrungsecken für achsparallele Linien. */
+  function strokeField(Z, ctx, period, pts, width, square, rot) {
+    const { NF, dTheta } = ctx, f = Z.f, hw = width / 2;
+    const segs = [];
+    for (let s = -1; s <= 1; s++) for (let k = 0; k + 1 < pts.length; k++) {
+      segs.push([pts[k][0] + s * period, pts[k][1], pts[k + 1][0] + s * period, pts[k + 1][1]]);
+    }
+    // Auch Knoten knapp außerhalb der Linie brauchen den richtigen Abstand, sonst sitzt die Kontur falsch
+    const N = Math.round(TAU * Z.Rref / period), cand = [], reach = hw + 2.5 * dTheta * Z.Rref;
+    for (let i = 0; i < NF; i++) {
+      const x = wrap01((i * dTheta - rot) * N / TAU) * period;
+      cand.length = 0;
+      for (const s of segs) if (x >= Math.min(s[0], s[2]) - reach && x <= Math.max(s[0], s[2]) + reach) cand.push(s);
+      for (let j = Z.j0; j <= Z.j1; j++) {
+        const y = Z.zf[j] - Z.zc; let v = -reach;
+        for (const s of cand) {
+          let c;
+          if (square) {
+            const mx = (s[0] + s[2]) / 2, my = (s[1] + s[3]) / 2;
+            const ex = Math.abs(s[2] - s[0]) / 2 + hw, ey = Math.abs(s[3] - s[1]) / 2 + hw;
+            c = Math.min(ex - Math.abs(x - mx), ey - Math.abs(y - my));
+          } else c = hw - distSeg(x, y, s[0], s[1], s[2], s[3]);
+          if (c > v) v = c;
+        }
+        f[j * NF + i] = v;
+      }
+    }
+  }
+
+  function fieldDots(Z, ctx, b) {
+    const { NF, dTheta, prof } = ctx, f = Z.f;
+    const rows = Math.max(1, b.rows | 0), N = Math.max(1, b.reps | 0), pitch = TAU / N;
+    const a = Math.max(0.2, b.dotW / 2), bb = Math.max(0.2, b.dotH / 2), rowStep = b.dotH + Math.max(0, b.gap || 0);
+    const y0 = -((rows - 1) * rowStep) / 2, rot = (b.rot || 0) * Math.PI / 180, rmin = Math.min(a, bb);
+    const rowR = [];
+    for (let r = 0; r < rows; r++) rowR.push(prof.R(Z.zc + y0 + r * rowStep));
+    for (let j = Z.j0; j <= Z.j1; j++) {
+      const y = Z.zf[j] - Z.zc;
+      const r = clamp(Math.round((y - y0) / rowStep), 0, rows - 1), dy = (y - (y0 + r * rowStep)) / bb;
+      const phase = (b.stagger && (r & 1)) ? 0.5 : 0, R = rowR[r];
+      for (let i = 0; i < NF; i++) {
+        const u = (i * dTheta - rot) / pitch - phase;
+        const dx = (u - Math.round(u)) * pitch * R / a;
+        f[j * NF + i] = (1 - Math.sqrt(dx * dx + dy * dy)) * rmin;
+      }
+    }
+  }
+
+  function fieldImage(Z, ctx, b) {
+    const { NF, dTheta } = ctx, f = Z.f;
+    const fill = b.fit === 'fill';
+    const imgs = (b.images || []).filter(m => m && m.sdf && (fill || m.bbox));
+    if (!imgs.length) return;
+    const N = Math.max(1, b.reps | 0), tile = TAU / N, wt = tile * Z.Rref, hwin = Z.hi - Z.lo;
+    const rot = (b.rot || 0) * Math.PI / 180, size = (b.size == null ? 100 : b.size) / 100;
+    const grow = b.grow || 0;
+    // Abbildungsparameter je Bild
+    const map = imgs.map(m => {
+      if (fill) return { m, cx: (m.w - 1) / 2, cy: (m.h - 1) / 2, sx: wt / m.w, sy: hwin / m.h, s: Math.min(wt / m.w, hwin / m.h), py: 0 };
+      const bx = m.bbox, bw = bx.x1 - bx.x0, bh = bx.y1 - bx.y0, s = Math.min(wt / bw, hwin / bh) * size;
+      return { m, cx: (bx.x0 + bx.x1) / 2 - 0.5, cy: (bx.y0 + bx.y1) / 2 - 0.5, sx: s, sy: s, s, py: 0 };
+    });
+    const colMap = new Array(NF), colPx = new Float64Array(NF);
+    for (let i = 0; i < NF; i++) {
+      const u = wrap01((i * dTheta - rot) / TAU) * N, k = Math.min(N - 1, Math.floor(u));
+      const mp = map[k % map.length];
+      let x = (u - k - 0.5) * wt;
+      if (b.mirrorAlt && (k & 1)) x = -x;
+      colMap[i] = mp; colPx[i] = mp.cx + x / mp.sx;
+    }
+    for (let j = Z.j0; j <= Z.j1; j++) {
+      const y = Z.zf[j] - Z.zc;
+      for (const mp of map) mp.py = mp.cy - y / mp.sy;
+      for (let i = 0; i < NF; i++) {
+        const mp = colMap[i], m = mp.m, px = colPx[i], py = mp.py;
+        let inside = Math.min(py + 0.5, m.h - 0.5 - py);
+        if (!fill) inside = Math.min(inside, px + 0.5, m.w - 0.5 - px);
+        f[j * NF + i] = Math.min(sampleSdf(m, px, py), inside) * mp.s + grow;
+      }
+    }
+  }
+
+  /**
+   * Feld eines Bandes. Z ist die Sicht des Bandes auf das Zonenraster (eigenes f, lo/hi/zc/Rref des Bandes);
+   * berechnet werden die Zeilen Z.j0..Z.j1, alle übrigen bleiben −1 (dort liegt das Fenster ohnehin unter −1).
+   */
+  function computeField(Z, ctx, b) {
+    const { NF } = ctx, f = Z.f;
+    f.fill(-1);
+    const rot = (b.rot || 0) * Math.PI / 180, h = Z.hi - Z.lo;
+    if (b.kind === 'image') fieldImage(Z, ctx, b);
+    else if (b.kind === 'dots') fieldDots(Z, ctx, b);
+    else if (b.kind === 'ring') { for (let j = Z.j0; j <= Z.j1; j++) f.fill(1, j * NF, (j + 1) * NF); }
+    else {
+      const C = TAU * Z.Rref, w = clamp(b.line || 1, 0.3, h * 0.9);
+      if (b.kind === 'meander') {
+        const u = (h - w) / 3, N = Math.max(3, Math.round(C / (4 * u))), p = C / N, ux = p / 4, yb = -(h - w) / 2;
+        const g = [[0, 0], [0, 3], [3, 3], [3, 1], [2, 1], [2, 2], [1, 2], [1, 0], [4, 0]];
+        strokeField(Z, ctx, p, g.map(q => [q[0] * ux, yb + q[1] * u]), w, true, rot);
+      } else {
+        const N = Math.max(2, b.reps | 0), p = C / N, A = (h - w) / 2, pts = [];
+        if (b.kind === 'zigzag') pts.push([0, -A], [p / 2, A], [p, -A]);
+        else for (let k = 0; k <= 32; k++) pts.push([k * p / 32, -A * Math.cos(TAU * k / 32)]);
+        strokeField(Z, ctx, p, pts, w, false, rot);
+      }
+    }
+    // Motivfenster: sauberer Schnitt an Ober- und Unterkante des Bandes. „Negativ“ füllt das Band und spart das Motiv aus.
+    const sign = b.invert ? -1 : 1;
+    for (let j = Z.j0; j <= Z.j1; j++) {
+      const z = Z.zf[j], win = Math.min(z - Z.lo, Z.hi - z), o = j * NF;
+      for (let i = 0; i < NF; i++) { const v = sign * f[o + i]; f[o + i] = v === v ? Math.min(v, win) : -1; }
+    }
+  }
+
+  /**
+   * Entfernt Inseln und Löcher aus weniger als minCells Rasterknoten (nicht druckbar). Sie übernehmen das
+   * häufigste angrenzende Etikett: Löcher schließen sich, Inseln verschwinden oder gehen in der Nachbarfarbe auf.
+   */
+  function despeckle(lab, NF, NJ, minCells) {
+    if (!(minCells >= 1)) return 0;
+    const n = (NJ + 1) * NF, seen = new Uint8Array(n), queue = new Int32Array(n), votes = new Int32Array(256);
+    let removed = 0;
+    for (let pass = 0; pass < 2; pass++) {       // 0: Löcher (Körper) schließen, 1: Inseln (Farben) entfernen
+      seen.fill(0);
+      for (let s = 0; s < n; s++) {
+        const L0 = lab[s];
+        if (seen[s] || (L0 === 1) !== (pass === 0)) continue;
+        let head = 0, tail = 0; queue[tail++] = s; seen[s] = 1;
+        const look = t => {
+          const l = lab[t];
+          if (l !== L0) votes[l]++;
+          else if (!seen[t]) { seen[t] = 1; queue[tail++] = t; }
+        };
+        while (head < tail) {
+          const c = queue[head++], j = (c / NF) | 0, i = c - j * NF;
+          look(i + 1 === NF ? c + 1 - NF : c + 1);
+          look(i === 0 ? c + NF - 1 : c - 1);
+          if (j > 0) look(c - NF);
+          if (j < NJ) look(c + NF);
+        }
+        let best = 0, bestV = 0;
+        for (let l = 1; l < 256; l++) if (votes[l]) { if (votes[l] > bestV) { bestV = votes[l]; best = l; } votes[l] = 0; }
+        if (tail < minCells && best) { for (let q = 0; q < tail; q++) lab[queue[q]] = best; removed++; }
+      }
+    }
+    return removed;
+  }
+
+  /* --------------------------------------------------------- Bandvernetzung */
+
+  /**
+   * Vernetzt eine Zone. lab: Etikett je Rasterknoten (1 = Körper, ab 2 = Farbe), edgeT(a, b): Anteil auf der
+   * Strecke Knoten a → Knoten b, an dem das Etikett wechselt, vis(n, c): Sichtbarkeitsfeld der Farbe c (> 0 = sichtbar).
+   * slots[c].mesh nimmt die Einlage der Farbe c auf.
+   */
+  function meshBand(Z, ctx, body, slots, ringLo, ringHi, lab, edgeT, vis) {
+    const { NF, NC, BX, dTheta, cosT, sinT, depth, raise } = ctx;
+    const BY = Z.BY, zf = Z.zf, Rf = Z.Rf, NJ = zf.length - 1, NBZ = NJ / BY, nN = (NJ + 1) * NF;
+    const cw = dTheta * Z.Rref;                       // Zellbreite in mm (auf Zonenmitte bezogen)
+
+    // --- Summentabellen von Etikett und Etikett² (eine Spalte mehr für den Umlauf): einheitlich ⇔ Streuung 0
+    const W1 = NF + 2, S1 = new Float64Array((NJ + 2) * W1), S2 = new Float64Array((NJ + 2) * W1);
+    for (let j = 0; j <= NJ; j++) {
+      let r1 = 0, r2 = 0;
+      for (let i = 0; i <= NF; i++) {
+        const l = lab[j * NF + (i === NF ? 0 : i)], o = (j + 1) * W1 + i + 1, u = j * W1 + i + 1;
+        r1 += l; r2 += l * l;
+        S1[o] = S1[u] + r1; S2[o] = S2[u] + r2;
+      }
+    }
+    function uniform(i0, j0, sx, sy) {     // Etikett des Blocks, wenn er einheitlich ist, sonst 0
+      const a = (j0 + sy + 1) * W1 + i0 + sx + 1, b = j0 * W1 + i0 + sx + 1, c = (j0 + sy + 1) * W1 + i0, d = j0 * W1 + i0;
+      const s1 = S1[a] - S1[b] - S1[c] + S1[d], s2 = S2[a] - S2[b] - S2[c] + S2[d], n = (sx + 1) * (sy + 1);
+      return n * s2 === s1 * s1 ? s1 / n : 0;
+    }
+
+    // --- 2D-Triangulierung. ref = knotenindex<<3 | art (0 Knoten, 1 Kante nach rechts, 2 Kante nach oben,
+    //     3 Diagonale nach rechts oben, 4/5 Dreierpunkt im unteren/oberen Dreieck der Zelle)
+    const T = new Tri2(NF * cw);
+    const idN = new Int32Array(nN).fill(-1), idH = new Int32Array(nN).fill(-1), idV = new Int32Array(nN).fill(-1), idD = new Int32Array(nN).fill(-1);
+    const right = idx => (idx % NF) + 1 === NF ? idx + 1 - NF : idx + 1;
+    function vid(ref) {
+      const kind = ref & 7, idx = ref >>> 3, j = (idx / NF) | 0, i = idx - j * NF;
+      let id;
+      if (kind === 0) {
+        id = idN[idx];
+        if (id < 0) {
+          const ring = (j === 0 || j === NJ) ? (j === 0 ? ringLo : ringHi) + i / BX : -1;
+          id = idN[idx] = T.addVert(i * cw, zf[j], ref, ring);
+        }
+      } else if (kind === 1) {
+        id = idH[idx];
+        if (id < 0) { const t = edgeT(idx, right(idx)); id = idH[idx] = T.addVert((i + t) * cw, zf[j], ref, -1); }
+      } else if (kind === 2) {
+        id = idV[idx];
+        if (id < 0) { const t = edgeT(idx, idx + NF); id = idV[idx] = T.addVert(i * cw, zf[j] + t * (zf[j + 1] - zf[j]), ref, -1); }
+      } else {
+        id = idD[idx];
+        if (id < 0) { const t = edgeT(idx, right(idx) + NF); id = idD[idx] = T.addVert((i + t) * cw, zf[j] + t * (zf[j + 1] - zf[j]), ref, -1); }
+      }
+      return id;
+    }
+    const tri2 = (a, b, c, l) => { T.addTri(vid(a), vid(b), vid(c), l); };
+
+    // --- Quadtree-Blätter sammeln
+    const used = new Uint8Array(nN), leaves = [], cells = [];
+    const node = (i, j) => j * NF + (i >= NF ? i - NF : i);
+    function leaf(i0, j0, sx, sy, l) {
+      leaves.push(i0, j0, sx, sy, l);
+      used[node(i0, j0)] = used[node(i0 + sx, j0)] = used[node(i0 + sx, j0 + sy)] = used[node(i0, j0 + sy)] = 1;
+    }
+    function sub(i0, j0, size) {
+      const l = uniform(i0, j0, size, size);
+      if (l) { leaf(i0, j0, size, size, l); return; }
+      if (size === 1) { cells.push(i0, j0); used[node(i0, j0)] = used[node(i0 + 1, j0)] = used[node(i0 + 1, j0 + 1)] = used[node(i0, j0 + 1)] = 1; return; }
+      const h = size >> 1;
+      sub(i0, j0, h); sub(i0 + h, j0, h); sub(i0, j0 + h, h); sub(i0 + h, j0 + h, h);
+    }
+    for (let J = 0; J < NBZ; J++) for (let I = 0; I < NC; I++) {
+      const i0 = I * BX, j0 = J * BY, l = uniform(i0, j0, BX, BY);
+      if (l) leaf(i0, j0, BX, BY, l);
+      else for (let ii = 0; ii < BX; ii += BY) sub(i0 + ii, j0, BY);
+    }
+
+    // --- einheitliche Blätter: Fächer über alle Randknoten, die ein Nachbar benutzt
+    const per = [];
+    for (let q = 0; q < leaves.length; q += 5) {
+      const i0 = leaves[q], j0 = leaves[q + 1], sx = leaves[q + 2], sy = leaves[q + 3], l = leaves[q + 4];
+      per.length = 0;
+      for (let k = 0; k < sx; k++) { const nd = node(i0 + k, j0); if (k === 0 || used[nd]) per.push(nd << 3); }
+      for (let k = 0; k < sy; k++) { const nd = node(i0 + sx, j0 + k); if (k === 0 || used[nd]) per.push(nd << 3); }
+      for (let k = 0; k < sx; k++) { const nd = node(i0 + sx - k, j0 + sy); if (k === 0 || used[nd]) per.push(nd << 3); }
+      for (let k = 0; k < sy; k++) { const nd = node(i0, j0 + sy - k); if (k === 0 || used[nd]) per.push(nd << 3); }
+      if (per.length === 4) { tri2(per[0], per[1], per[2], l); tri2(per[0], per[2], per[3], l); }
+      else {
+        const ctr = node(i0 + (sx >> 1), j0 + (sy >> 1)) << 3;
+        for (let k = 0; k < per.length; k++) tri2(ctr, per[k], per[k + 1 === per.length ? 0 : k + 1], l);
+      }
+    }
+
+    // --- Konturzellen
+    const pl = new Int32Array(8), c = new Int32Array(4), e = new Int32Array(4), s = new Uint8Array(4);
+    const A = new Int32Array(4), L = new Uint8Array(4), q1 = [0, 0], q2 = [0, 0], q3 = [0, 0];
+    let ci = 0, cj = 0;
+    const fan = (n, l) => { for (let k = 1; k + 1 < n; k++) tri2(pl[0], pl[k], pl[k + 1], l); };
+    // Kante zwischen zwei Zellecken (0 unten links, 1 unten rechts, 2 oben rechts, 3 oben links)
+    function eref(u, v) {
+      if (u > v) { const w = u; u = v; v = w; }
+      if (v - u === 1) return e[u];
+      return u === 0 && v === 3 ? e[3] : (A[0] << 3) | 3;
+    }
+    function eloc(u, v, out) {               // Lage des Wechsels in Zellkoordinaten
+      if (u > v) { const w = u; u = v; v = w; }
+      if (u === 0 && v === 1) { out[0] = edgeT(A[0], A[1]); out[1] = 0; }
+      else if (u === 1 && v === 2) { out[0] = 1; out[1] = edgeT(A[1], A[2]); }
+      else if (u === 2 && v === 3) { out[0] = edgeT(A[3], A[2]); out[1] = 1; }
+      else if (u === 0 && v === 3) { out[0] = 0; out[1] = edgeT(A[0], A[3]); }
+      else { const t = edgeT(A[0], A[2]); out[0] = t; out[1] = t; }
+    }
+    // Marching Triangles für Zellen mit drei oder vier Farben; jede Farbe bleibt je Dreieck zusammenhängend
+    function mtri(p, q, r, jk) {
+      if (L[p] === L[q] && L[q] === L[r]) { tri2(c[p], c[q], c[r], L[p]); return; }
+      if (L[p] !== L[q] && L[q] !== L[r] && L[p] !== L[r]) {
+        eloc(p, q, q1); eloc(q, r, q2); eloc(r, p, q3);
+        const lx = (q1[0] + q2[0] + q3[0]) / 3, ly = (q1[1] + q2[1] + q3[1]) / 3;
+        const J = T.addVert((ci + lx) * cw, zf[cj] + ly * (zf[cj + 1] - zf[cj]), (A[0] << 3) | jk, -1);
+        const P = vid(c[p]), Q = vid(c[q]), R = vid(c[r]), Epq = vid(eref(p, q)), Eqr = vid(eref(q, r)), Erp = vid(eref(r, p));
+        T.addTri(P, Epq, J, L[p]); T.addTri(P, J, Erp, L[p]);
+        T.addTri(Q, Eqr, J, L[q]); T.addTri(Q, J, Epq, L[q]);
+        T.addTri(R, Erp, J, L[r]); T.addTri(R, J, Eqr, L[r]);
+        return;
+      }
+      // zwei Etiketten: zyklisch drehen, bis r die abweichende Ecke ist
+      if (L[q] === L[r]) { const t = p; p = q; q = r; r = t; }
+      else if (L[p] === L[r]) { const t = r; r = q; q = p; p = t; }
+      const Eqr = eref(q, r), Erp = eref(r, p);
+      tri2(Eqr, c[r], Erp, L[r]);
+      tri2(Erp, c[p], c[q], L[p]); tri2(Erp, c[q], Eqr, L[p]);
+    }
+    for (let qq = 0; qq < cells.length; qq += 2) {
+      const i = cells[qq], j = cells[qq + 1], i1 = i + 1 === NF ? 0 : i + 1;
+      ci = i; cj = j;
+      A[0] = j * NF + i; A[1] = j * NF + i1; A[2] = A[1] + NF; A[3] = A[0] + NF;
+      let X = 0, Y = 255;
+      for (let k = 0; k < 4; k++) { L[k] = lab[A[k]]; c[k] = A[k] << 3; if (L[k] > X) X = L[k]; if (L[k] < Y) Y = L[k]; }
+      // Kanten: 0 unten (c0–c1), 1 rechts (c1–c2), 2 oben (c3–c2), 3 links (c0–c3)
+      e[0] = (A[0] << 3) | 1; e[1] = (A[1] << 3) | 2; e[2] = (A[3] << 3) | 1; e[3] = (A[0] << 3) | 2;
+      if (L[0] !== X && L[0] !== Y || L[1] !== X && L[1] !== Y || L[2] !== X && L[2] !== Y || L[3] !== X && L[3] !== Y) {
+        mtri(0, 1, 2, 4); mtri(0, 2, 3, 5);
+        continue;
+      }
+      for (let k = 0; k < 4; k++) s[k] = L[k] === X ? 1 : 0;
+      const cnt = s[0] + s[1] + s[2] + s[3];
+      if (cnt === 2 && s[0] === s[2]) {
+        // Sattel: der Mittelwert entscheidet, welche Diagonale verbunden ist
+        const centerIn = vis(A[0], X) + vis(A[1], X) + vis(A[2], X) + vis(A[3], X) > 0;
+        const k = (centerIn ? s[0] : !s[0]) ? 0 : 1;      // k: eine Ecke der zusammenhängenden Seite
+        const lc = centerIn ? X : Y, lo = centerIn ? Y : X;
+        pl[0] = c[k]; pl[1] = e[k]; pl[2] = e[(k + 1) & 3]; pl[3] = c[(k + 2) & 3]; pl[4] = e[(k + 2) & 3]; pl[5] = e[(k + 3) & 3];
+        fan(6, lc);
+        pl[0] = e[k]; pl[1] = c[(k + 1) & 3]; pl[2] = e[(k + 1) & 3]; fan(3, lo);
+        pl[0] = e[(k + 2) & 3]; pl[1] = c[(k + 3) & 3]; pl[2] = e[(k + 3) & 3]; fan(3, lo);
+        continue;
+      }
+      // genau ein zusammenhängender Lauf von X-Ecken: a … a+cnt−1
+      let a = 0; while (!(s[a] && !s[(a + 3) & 3])) a++;
+      const before = e[(a + 3) & 3], after = e[(a + cnt - 1) & 3];
+      let n = 0; pl[n++] = before;
+      for (let k = 0; k < cnt; k++) pl[n++] = c[(a + k) & 3];
+      pl[n++] = after; fan(n, X);
+      n = 0; pl[n++] = after;
+      for (let k = cnt; k < 4; k++) pl[n++] = c[(a + k) & 3];
+      pl[n++] = before; fan(n, Y);
+    }
+    Z.trisRaw = T.alive;
+
+    // --- Ausdünnen
+    if (ctx.simplify) T.decimate(BX * cw * 1.001, BY * Z.ch * 1.001, ctx.tol);
+
+    // --- Ausgabe auf die radialen Lagen
+    function layer(mesh, off, useRing) {
+      const map = new Int32Array(T.nv).fill(-1);
+      return function (k) {
+        let id = map[k];
+        if (id >= 0) return id;
+        if (useRing && T.vring[k] >= 0) return (map[k] = T.vring[k]);
+        const ref = T.vref[k], idx = ref >>> 3, j = (idx / NF) | 0;
+        if ((ref & 7) === 0) {
+          const i = idx - j * NF, rho = Rf[j] + off;
+          id = mesh.vert(rho * cosT[i], rho * sinT[i], zf[j]);
+        } else {
+          const y = T.vy[k], s = j < NJ ? (y - zf[j]) / (zf[j + 1] - zf[j]) : 0;
+          const rho = Rf[j] + (j < NJ ? s * (Rf[j + 1] - Rf[j]) : 0) + off, th = T.vx[k] / cw * dTheta;
+          id = mesh.vert(rho * Math.cos(th), rho * Math.sin(th), y);
+        }
+        return (map[k] = id);
+      };
+    }
+    const bR = layer(body, 0, true), bD = layer(body, -depth, false);
+    const lays = [];
+    function lay(l) {
+      let o = lays[l];
+      if (!o) {
+        const mesh = slots[l].mesh, iT = layer(mesh, raise, false);
+        o = lays[l] = { mesh, iT, iD: layer(mesh, -depth, false), iM: raise > 0 ? layer(mesh, 0, false) : iT };
+      }
+      return o;
+    }
+    const tv = T.tv, tl = T.tl;
+    // Etikett des Dreiecks jenseits der gerichteten Kante a→b (0 = Rand des Streifens)
+    function across(a, b) {
+      for (let cn = T.vhead[b]; cn >= 0; cn = T.cnext[cn]) {
+        const t = (cn / 3) | 0;
+        if (tv[3 * t + (cn - 3 * t + 1) % 3] === a) return tl[t];
+      }
+      return 0;
+    }
+    let nIn = 0;
+    for (let t = 0; t < T.nt; t++) {
+      const l = tl[t];
+      if (!l) continue;
+      const a = tv[3 * t], b = tv[3 * t + 1], cc = tv[3 * t + 2];
+      if (l === 1) { body.face(bR(a), bR(b), bR(cc), G_SKIN); continue; }
+      nIn++;
+      const o = lay(l), inlay = o.mesh;
+      body.face(bD(a), bD(b), bD(cc), G_POCKET);
+      inlay.face(o.iT(a), o.iT(b), o.iT(cc), G_SKIN);
+      inlay.face(o.iD(cc), o.iD(b), o.iD(a), G_POCKET);
+      for (let k = 0; k < 3; k++) {
+        const u = tv[3 * t + k], w = tv[3 * t + (k + 1) % 3];      // Kante u→w, die Farbe liegt links
+        const nl = across(u, w);
+        if (nl === l) continue;
+        if (nl < 2) {                                               // Grenze zum Körper: Taschenwand
+          const uD = bD(u), wD = bD(w), uR = bR(u), wR = bR(w);
+          body.face(uD, wR, wD, G_WALL); body.face(uD, uR, wR, G_WALL);
+        }
+        // Wand der Einlage (an einer anderen Farbe liegt die Nachbareinlage mit gegenläufiger Wand an)
+        const u0 = o.iD(u), w0 = o.iD(w), u1 = o.iM(u), w1 = o.iM(w);
+        inlay.face(u0, w0, w1, G_WALL); inlay.face(u0, w1, u1, G_WALL);
+        if (raise > 0) {
+          const u2 = o.iT(u), w2 = o.iT(w);
+          inlay.face(u1, w1, w2, G_WALL); inlay.face(u1, w2, u2, G_WALL);
+        }
+      }
+    }
+    Z.trisFinal = T.alive;
+    return nIn;
+  }
+
+  /* ------------------------------------------------------------- Hauptaufbau */
+
+  /**
+   * params: {
+   *   H, profile: [{v, r}], wall, floor, depth, raise, cell, minArea, simplify,
+   *   bands: [{ kind, color, name, pos (0..1), height, reps, rot, ... }]
+   * }
+   * Ergebnis: { parts: [{key, name, color, positions, indices, groups, volume}], stats, warnings, zones }
+   */
+  function build(params) {
+    const warnings = [];
+    const H = params.H;
+    const wall = clamp(params.wall, 0.8, 20), floor = clamp(params.floor, 0.4, H * 0.5);
+    const depth = clamp(params.depth, 0.2, wall - 0.4), raise = Math.max(0, params.raise || 0);
+    const prof = makeProfile(params.profile, H, wall);
+    const cellSize = clamp(params.cell || 0.4, 0.15, 2);
+    const eps = clamp(0.05 * cellSize, 0.01, 0.04);          // zulässige Sehnenabweichung der glatten Flächen
+    // Ringauflösung aus der Sehnentoleranz, Feinraster aus der Zellgröße; beide über BX gekoppelt
+    const nfT = TAU * prof.rmax / cellSize, ncT = Math.PI * Math.sqrt(prof.rmax / (2 * eps));
+    const BX = 1 << clamp(Math.round(Math.log2(nfT / ncT)), 2, 4);
+    const NC = clamp(Math.round(nfT / BX / 4) * 4, 32, 720), NF = NC * BX, dTheta = TAU / NF;
+    const cosT = new Float64Array(NF), sinT = new Float64Array(NF);
+    for (let i = 0; i < NF; i++) { cosT[i] = Math.cos(i * dTheta); sinT[i] = Math.sin(i * dTheta); }
+    const ctx = { NF, NC, BX, dTheta, cosT, sinT, depth, raise, prof, simplify: params.simplify !== false, tol: clamp(0.05 * cellSize, 0.008, 0.04) };
+
+    const zones = layoutBands(params.bands || [], H, warnings);
+    const body = new Mesh();
+
+    // --- Außenhaut: Ringe
+    const ringZ = [0], seg = [];      // seg[k]: Zone zwischen Ring k und k+1 (oder null = glatt)
+    function plainTo(zTo) {
+      for (const z of rowsBetween(prof.R, ringZ[ringZ.length - 1], zTo, eps, H)) { ringZ.push(z); seg.push(null); }
+    }
+    for (const Z of zones) { plainTo(Z.zLo); ringZ.push(Z.zHi); seg.push(Z); }
+    plainTo(H);
+    const ringBase = new Int32Array(ringZ.length);
+    for (let k = 0; k < ringZ.length; k++) {
+      const z = ringZ[k], rho = prof.R(z);
+      ringBase[k] = body.nv;
+      for (let I = 0; I < NC; I++) body.vert(rho * cosT[I * BX], rho * sinT[I * BX], z);
+    }
+
+    // --- Außenhaut: Flächen
+    const inlays = new Map(), slots = [];    // Farbe → { mesh, names, color, top, label }; slots[label]
+    function slotFor(color) {
+      let slot = inlays.get(color);
+      if (!slot) {
+        slot = { mesh: new Mesh(), names: [], color, top: 0, label: 2 + inlays.size };
+        inlays.set(color, slot); slots[slot.label] = slot;
+      }
+      return slot;
+    }
+    const minArea = params.minArea == null ? 0.5 : params.minArea;
+    for (let k = 0; k < seg.length; k++) {
+      const a = ringBase[k], b = ringBase[k + 1], Z = seg[k];
+      if (!Z) {
+        for (let I = 0; I < NC; I++) {
+          const I1 = I + 1 === NC ? 0 : I + 1;
+          body.face(a + I, a + I1, b + I1, G_SKIN); body.face(a + I, b + I1, b + I, G_SKIN);
+        }
+        continue;
+      }
+      // feines Raster der Zone; Blockhöhe BY folgt der Profilkrümmung
+      Z.Rref = prof.R(Z.zc);
+      const cz = TAU * Z.Rref / NF;
+      const kMax = rowsBetween(prof.R, Z.zLo, Z.zHi, eps, H).maxCurvature, slope = Math.abs(prof.dR(Z.zc));
+      const lv = Math.sqrt(8 * eps / Math.max(kMax, 1e-9)) / Math.sqrt(1 + slope * slope);
+      let BY = BX; while (BY > 2 && BY * cz > lv) BY >>= 1;
+      const NB = Math.max(1, Math.round((Z.zB - Z.zA) / (BY * cz))), NJ = (NB + 2) * BY;
+      Z.BY = BY; Z.ch = (Z.zB - Z.zA) / (NB * BY);
+      Z.zf = new Float64Array(NJ + 1); Z.Rf = new Float64Array(NJ + 1);
+      for (let j = 0; j <= NJ; j++) {
+        let z;
+        if (j <= BY) z = Z.zLo + (Z.zA - Z.zLo) * j / BY;
+        else if (j < NJ - BY) z = Z.zA + (Z.zB - Z.zA) * (j - BY) / (NB * BY);
+        else z = Z.zB + (Z.zHi - Z.zB) * (j - (NJ - BY)) / BY;
+        Z.zf[j] = z; Z.Rf[j] = prof.R(z);
+      }
+      // Felder der Bänder (nach Ebene aufsteigend), jedes in seinen eigenen Maßen
+      const nN = (NJ + 1) * NF, mem = Z.members, nb = mem.length;
+      const fields = [], colLab = new Uint8Array(nb), hits = new Int32Array(nb);
+      for (let q = 0; q < nb; q++) {
+        const m = mem[q], V = Object.create(Z);
+        V.f = new Float32Array(nN); V.lo = m.lo; V.hi = m.hi; V.zc = m.zc; V.Rref = prof.R(m.zc);
+        let j0 = BY, j1 = NJ - BY;
+        while (j0 < j1 && Z.zf[j0 + 1] <= m.lo - 1) j0++;
+        while (j1 > j0 && Z.zf[j1 - 1] >= m.hi + 1) j1--;
+        V.j0 = j0; V.j1 = j1;
+        computeField(V, ctx, m.band);
+        fields.push(V.f);
+        colLab[q] = slotFor(m.band.color || '#1d2f8f').label;
+      }
+      // Etiketten: das oberste Band mit positivem Feld bestimmt die Farbe. Randreihen bleiben Körper.
+      const lab = new Uint8Array(nN).fill(1);
+      for (let n = (BY + 1) * NF, end = (NJ - BY) * NF; n < end; n++) {
+        let top = -1;
+        for (let q = 0; q < nb; q++) if (fields[q][n] > 0) { top = q; hits[q]++; }
+        if (top >= 0) lab[n] = colLab[top];
+      }
+      const cellArea = (TAU * Z.Rref / NF) * ((Z.zB - Z.zA) / (NJ - 2 * BY));
+      Z.removed = despeckle(lab, NF, NJ, minArea / cellArea);
+      // Sichtbarkeit der Farbe c: ein Band dieser Farbe ist positiv und kein darüberliegendes Band anderer Farbe
+      const vis = (n, c) => {
+        let best = -Infinity;
+        for (let q = 0; q < nb; q++) {
+          if (colLab[q] !== c) continue;
+          let v = fields[q][n];
+          for (let r = q + 1; r < nb; r++) if (colLab[r] !== c) { const w = -fields[r][n]; if (w < v) v = w; }
+          if (v > best) best = v;
+        }
+        return best;
+      };
+      // Anteil auf der Strecke a→b, an dem das Etikett wechselt (Nullstelle der Sichtbarkeit der höheren Farbe)
+      const edgeT = (na, nb2) => {
+        const X = Math.max(lab[na], lab[nb2]), ga = vis(na, X), gb = vis(nb2, X);
+        return clamp((ga > 0) !== (gb > 0) ? ga / (ga - gb) : 0.5, TMIN, 1 - TMIN);
+      };
+      Z.inTris = meshBand(Z, ctx, body, slots, a, b, lab, edgeT, vis);
+      const present = new Uint8Array(256);
+      for (let n = 0; n < nN; n++) present[lab[n]] = 1;
+      for (let q = 0; q < nb; q++) {
+        const m = mem[q], slot = slots[colLab[q]];
+        if (hits[q] && present[colLab[q]]) { slot.names.push({ z: m.zc, name: m.band.name || m.band.kind }); slot.top = Math.max(slot.top, m.hi); }
+        else warnings.push({ code: 'band_empty', band: m.idx });
+      }
+    }
+
+    // --- Boden außen (z = 0)
+    {
+      const c = body.vert(0, 0, 0), a = ringBase[0];
+      for (let I = 0; I < NC; I++) body.face(c, a + (I + 1 === NC ? 0 : I + 1), a + I, G_BOTTOM);
+    }
+    // --- Innenhaut
+    const inZ = [floor].concat(rowsBetween(prof.Rin, floor, H, eps, H)), nIn = inZ.length - 1;
+    const inBase = new Int32Array(nIn + 1);
+    for (let k = 0; k <= nIn; k++) {
+      const z = inZ[k], rho = prof.Rin(z);
+      inBase[k] = body.nv;
+      for (let I = 0; I < NC; I++) body.vert(rho * cosT[I * BX], rho * sinT[I * BX], z);
+    }
+    for (let k = 0; k < nIn; k++) {
+      const a = inBase[k], b = inBase[k + 1];
+      for (let I = 0; I < NC; I++) {
+        const I1 = I + 1 === NC ? 0 : I + 1;
+        body.face(a + I, b + I1, a + I1, G_INNER); body.face(a + I, b + I, b + I1, G_INNER);
+      }
+    }
+    {
+      const c = body.vert(0, 0, floor), a = inBase[0];
+      for (let I = 0; I < NC; I++) body.face(c, a + I, a + (I + 1 === NC ? 0 : I + 1), G_FLOOR);
+    }
+    // --- Rand oben
+    {
+      const o = ringBase[ringZ.length - 1], n = inBase[nIn];
+      for (let I = 0; I < NC; I++) {
+        const I1 = I + 1 === NC ? 0 : I + 1;
+        body.face(n + I, o + I, o + I1, G_RIM); body.face(n + I, o + I1, n + I1, G_RIM);
+      }
+    }
+
+    // --- Ergebnis
+    const parts = [];
+    parts.push(Object.assign(body.finish(), { key: 'body', name: 'Körper', color: params.bodyColor || '#f1eee6', volume: body.volume() }));
+    let k = 0;
+    for (const slot of [...inlays.values()].sort((a, b) => b.top - a.top)) {      // von oben nach unten, wie in der Bandliste
+      if (!slot.mesh.nt) continue;
+      k++;
+      const names = [...new Set(slot.names.sort((a, b) => b.z - a.z).map(x => x.name))];
+      parts.push(Object.assign(slot.mesh.finish(), {
+        key: 'inlay' + k, name: names.join(' + '), color: slot.color, volume: slot.mesh.volume(),
+      }));
+    }
+    // Fassungsvermögen
+    let cap = 0;
+    { const n = 400, dz = (H - floor) / n; for (let i = 0; i < n; i++) { const r = prof.Rin(floor + (i + 0.5) * dz); cap += Math.PI * r * r * dz; } }
+    const stats = {
+      H, dMax: 2 * prof.rmax, dMin: 2 * prof.rmin, dTop: 2 * prof.R(H), dBase: 2 * prof.R(0), zAtMax: prof.zAtMax,
+      wall, floor, depth, raise,
+      overhangDeg: prof.overhangDeg, zAtOverhang: prof.zAtOverhang,
+      capacity: cap / 1000,                                  // ml
+      segments: NC, cell: TAU * prof.rmax / NF, chord: eps,
+      triangles: parts.reduce((s, p) => s + p.indices.length / 3, 0),
+      volume: parts.reduce((s, p) => s + p.volume, 0) / 1000,  // cm³
+    };
+    return {
+      parts, stats, warnings,
+      zones: zones.map(Z => ({ bands: Z.members.map(m => m.idx), lo: Z.lo, hi: Z.hi, zLo: Z.zLo, zHi: Z.zHi, removed: Z.removed || 0, empty: !Z.inTris, trisRaw: Z.trisRaw, trisFinal: Z.trisFinal })),
+      profile: prof,
+    };
+  }
+
+  /* ---------------------------------------------------------------- Export */
+
+  /** Binäres STL (Millimeter, Z nach oben, Boden auf z = 0). */
+  function toSTL(part, title) {
+    const p = part.positions, t = part.indices, n = t.length / 3;
+    const buf = new ArrayBuffer(84 + 50 * n), dv = new DataView(buf), u8 = new Uint8Array(buf);
+    const head = ('Motivvasen-Generator ' + (title || '')).replace(/[^\x20-\x7e]/g, '?').slice(0, 79);
+    for (let i = 0; i < head.length; i++) u8[i] = head.charCodeAt(i);
+    dv.setUint32(80, n, true);
+    let o = 84;
+    for (let i = 0; i < n; i++) {
+      const a = 3 * t[3 * i], b = 3 * t[3 * i + 1], c = 3 * t[3 * i + 2];
+      const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
+      const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+      dv.setFloat32(o, nx, true); dv.setFloat32(o + 4, ny, true); dv.setFloat32(o + 8, nz, true);
+      dv.setFloat32(o + 12, p[a], true); dv.setFloat32(o + 16, p[a + 1], true); dv.setFloat32(o + 20, p[a + 2], true);
+      dv.setFloat32(o + 24, p[b], true); dv.setFloat32(o + 28, p[b + 1], true); dv.setFloat32(o + 32, p[b + 2], true);
+      dv.setFloat32(o + 36, p[c], true); dv.setFloat32(o + 40, p[c + 1], true); dv.setFloat32(o + 44, p[c + 2], true);
+      o += 50;
+    }
+    return buf;
+  }
+
+  let crcTable = null;
+  function crc32(u8) {
+    if (!crcTable) {
+      crcTable = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcTable[n] = c >>> 0; }
+    }
+    let c = 0xffffffff;
+    for (let i = 0; i < u8.length; i++) c = crcTable[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  async function deflateRaw(u8) {
+    if (typeof CompressionStream === 'undefined') return null;
+    try {
+      const stream = new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    } catch (err) { return null; }
+  }
+  /** ZIP-Archiv aus [{name, data: Uint8Array}] – komprimiert, wenn der Browser es kann. Liefert die Teilstücke für einen Blob. */
+  async function makeZip(files, date) {
+    const enc = new TextEncoder(), d = date || new Date();
+    const dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    const dosDate = ((Math.max(1980, d.getFullYear()) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    const chunks = [], central = [];
+    let offset = 0;
+    for (const file of files) {
+      const name = enc.encode(file.name), raw = file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data);
+      const crc = crc32(raw), packed = await deflateRaw(raw);
+      const useDeflate = packed && packed.length < raw.length, data = useDeflate ? packed : raw;
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+      lh.setUint16(8, useDeflate ? 8 : 0, true); lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true);
+      lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, raw.length, true);
+      lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+      chunks.push(new Uint8Array(lh.buffer), name, data);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+      ch.setUint16(10, useDeflate ? 8 : 0, true); ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true);
+      ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, raw.length, true);
+      ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+      central.push(new Uint8Array(ch.buffer), name);
+      offset += 30 + name.length + data.length;
+    }
+    let cdSize = 0; for (const c of central) cdSize += c.length;
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+    return [...chunks, ...central, new Uint8Array(end.buffer)];
+  }
+
+  return {
+    build, makeProfile, prepareImage, detectMode, toSTL, makeZip, crc32, bandWindowHeight, bandSpan,
+    GROUPS: { G_SKIN, G_POCKET, G_WALL, G_INNER, G_BOTTOM, G_RIM, G_FLOOR },
+    PADZ, MARG,
+  };
+});
+
+</script>
+<script>
+/* Beispielmotive – prozedural gezeichnet (keine fremden Vorlagen).
+ * Jedes Motiv liefert Zeichenschritte {d, stroke?, erase?}: Pfaddaten, die im Browser per Path2D
+ * und im Test als SVG gerastert werden. „erase“ malt Hintergrund (Schablonen-Stege). */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.VaseMotifs = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  const f = v => (Math.round(v * 10) / 10).toString();
+  const rad = d => d * Math.PI / 180;
+
+  /** Blatt-/Blütenblattform entlang einer Achse. a verschiebt die breiteste Stelle, b die Spitzenform. */
+  function petal(x, y, angDeg, len, halfW, a, b, n) {
+    n = n || 22;
+    const c = Math.cos(rad(angDeg)), s = Math.sin(rad(angDeg)), L = [], R = [];
+    for (let k = 0; k <= n; k++) {
+      const t = k / n, w = halfW * Math.pow(Math.sin(Math.PI * Math.pow(t, a)), b), px = x + c * len * t, py = y + s * len * t;
+      L.push(f(px - s * w) + ' ' + f(py + c * w)); R.push(f(px + s * w) + ' ' + f(py - c * w));
+    }
+    return 'M' + L.join('L') + 'L' + R.reverse().join('L') + 'Z';
+  }
+  const line = (x0, y0, x1, y1) => `M${f(x0)} ${f(y0)}L${f(x1)} ${f(y1)}`;
+  const circle = (x, y, r) => `M${f(x - r)} ${f(y)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0Z`;
+  const axis = (x, y, angDeg, t0, t1) => line(x + Math.cos(rad(angDeg)) * t0, y + Math.sin(rad(angDeg)) * t0, x + Math.cos(rad(angDeg)) * t1, y + Math.sin(rad(angDeg)) * t1);
+
+  function bluete() {
+    const ops = [], cx = 200, cy = 200, n = 9;
+    for (let k = 0; k < n; k++) {
+      const a = -90 + k * 360 / n;
+      ops.push({ d: petal(cx + 58 * Math.cos(rad(a)), cy + 58 * Math.sin(rad(a)), a, 134, 41, 1.45, 0.72) });
+      ops.push({ d: axis(cx, cy, a, 128, 168), stroke: 6, erase: true });
+    }
+    for (let k = 0; k < n; k++) {
+      const a = -90 + (k + 0.5) * 360 / n, d = petal(cx + 26 * Math.cos(rad(a)), cy + 26 * Math.sin(rad(a)), a, 96, 30, 1.4, 0.75);
+      ops.push({ d, stroke: 15, erase: true }, { d });
+      ops.push({ d: axis(cx, cy, a, 62, 98), stroke: 5, erase: true });
+    }
+    ops.push({ d: circle(cx, cy, 39), erase: true }, { d: circle(cx, cy, 30) }, { d: circle(cx, cy, 16), stroke: 6, erase: true });
+    return { w: 400, h: 400, ops };
+  }
+
+  function lotus() {
+    const ops = [], bx = 220, by = 318;
+    const leaf = (ang, len, w) => {
+      const d = petal(bx, by, -90 + ang, len, w, 1.22, 0.98);
+      ops.push({ d, stroke: 16, erase: true }, { d }, { d: axis(bx, by, -90 + ang, len * 0.3, len * 0.72), stroke: 5.5, erase: true });
+    };
+    for (const [ang, len, w] of [[76, 168, 34], [-76, 168, 34], [52, 214, 39], [-52, 214, 39], [26, 250, 41], [-26, 250, 41], [0, 270, 42]]) leaf(ang, len, w);
+    ops.push({ d: `M${bx - 96} ${by - 2}Q${bx} ${by + 58} ${bx + 96} ${by - 2}Q${bx} ${by + 26} ${bx - 96} ${by - 2}Z`, stroke: 14, erase: true });
+    ops.push({ d: `M${bx - 96} ${by - 2}Q${bx} ${by + 58} ${bx + 96} ${by - 2}Q${bx} ${by + 26} ${bx - 96} ${by - 2}Z` });
+    for (const sgn of [-1, 1]) ops.push({ d: `M${bx + sgn * 118} ${by + 30}q${sgn * 22} -16 ${sgn * 44} 0t${sgn * 44} 0`, stroke: 9 });
+    return { w: 440, h: 370, ops };
+  }
+
+  function fisch() {
+    const ops = [], n = 40;
+    // Rückenflosse (hinter dem Körper)
+    ops.push({ d: petal(168, 112, -28, 118, 30, 0.8, 0.9) });
+    // Schwanz
+    for (const [ang, len] of [[-30, 132], [28, 122]]) {
+      const d = petal(292, 150, ang, len, 30, 1.7, 0.78);
+      ops.push({ d, stroke: 12, erase: true }, { d }, { d: axis(292, 150, ang, len * 0.42, len * 0.8), stroke: 5, erase: true });
+    }
+    // Körper entlang einer gebogenen Mittellinie
+    const top = [], bot = [];
+    for (let k = 0; k <= n; k++) {
+      const t = k / n * 0.935, x = 36 + 276 * t, y = 156 - 16 * Math.sin(Math.PI * t), w = 61 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.56)), 0.82);
+      top.push(f(x) + ' ' + f(y - w)); bot.push(f(x) + ' ' + f(y + w));
+    }
+    const body = 'M' + top.join('L') + 'L' + bot.reverse().join('L') + 'Z';
+    ops.push({ d: body, stroke: 13, erase: true }, { d: body });
+    // Kieme, Auge, Schuppen
+    ops.push({ d: 'M112 100Q134 148 114 196', stroke: 6, erase: true });
+    ops.push({ d: circle(80, 138, 11), erase: true }, { d: circle(81, 138, 4.5) });
+    for (let c = 0; c < 5; c++) for (let r = -2; r <= 2; r++) {
+      const x = 150 + c * 28 + (r & 1 ? 14 : 0), y = 143 + r * 21 - 6 * Math.sin((x - 36) / 276 * Math.PI);
+      if (Math.abs(r) * 21 + 12 > 60 * Math.pow(Math.sin(Math.PI * Math.pow((x - 36) / 276, 0.56)), 0.82)) continue;
+      ops.push({ d: `M${f(x)} ${f(y - 11)}Q${f(x + 14)} ${f(y)} ${f(x)} ${f(y + 11)}`, stroke: 4.5, erase: true });
+    }
+    // Brustflosse (vor dem Körper)
+    const fin = petal(128, 196, 58, 70, 17, 0.9, 0.9);
+    ops.push({ d: fin, stroke: 11, erase: true }, { d: fin });
+    return { w: 430, h: 290, ops };
+  }
+
+  function ginkgo() {
+    const ops = [], px = 232, py = 300, pts = [];
+    for (let k = 0; k <= 120; k++) {
+      const a = -162 + 144 * k / 120, da = a + 90;
+      const r = 232 * (1 + 0.035 * Math.sin(rad(a * 11))) - 96 * Math.exp(-(da * da) / 30) - 26 * Math.pow(Math.abs(da) / 78, 4);
+      pts.push(f(px + r * Math.cos(rad(a))) + ' ' + f(py + r * Math.sin(rad(a))));
+    }
+    ops.push({ d: `M${px} ${py}L` + pts.join('L') + 'Z' });
+    for (let k = 0; k < 10; k++) {
+      const a = -154 + 128 * k / 9;
+      if (Math.abs(a + 90) < 9) continue;
+      ops.push({ d: axis(px, py, a, 62, 176), stroke: 4.5, erase: true });
+    }
+    ops.push({ d: `M${px} ${py - 6}Q${px + 4} ${py + 46} ${px + 30} ${py + 78}`, stroke: 11 });
+    return { w: 464, h: 392, ops };
+  }
+
+  function zweig() {
+    const ops = [];
+    const P = t => { const u = 1 - t; return [150 * u * u * u + 3 * 96 * u * u * t + 3 * 214 * u * t * t + 158 * t * t * t, 430 * u * u * u + 3 * 300 * u * u * t + 3 * 150 * u * t * t + 36 * t * t * t]; };
+    const D = t => { const u = 1 - t; return [3 * (96 - 150) * u * u + 6 * (214 - 96) * u * t + 3 * (158 - 214) * t * t, 3 * (300 - 430) * u * u + 6 * (150 - 300) * u * t + 3 * (36 - 150) * t * t]; };
+    ops.push({ d: 'M150 430C96 300 214 150 158 36', stroke: 9 });
+    for (let k = 0; k < 8; k++) {
+      const t = 0.1 + k * 0.105, p = P(t), d = D(t), ang = Math.atan2(d[1], d[0]) * 180 / Math.PI, side = k & 1 ? 1 : -1, len = 112 - k * 7;
+      const a = ang + side * 56, sh = petal(p[0], p[1], a, len, len * 0.2, 0.92, 1.05);
+      ops.push({ d: sh }, { d: axis(p[0], p[1], a, len * 0.2, len * 0.74), stroke: 4.5, erase: true });
+    }
+    const e = P(1), de = D(1), ae = Math.atan2(de[1], de[0]) * 180 / Math.PI;
+    ops.push({ d: petal(e[0], e[1] + 6, ae, 62, 13, 0.92, 1.05) });
+    return { w: 310, h: 440, ops };
+  }
+
+  /** Nahtlos kachelbares Wellenmuster (Seigaiha) für die Einpassung „Füllen“. */
+  function wellen() {
+    const ops = [], R = 100;
+    for (let row = 0; row < 7; row++) {
+      const y = row * R / 2, off = row & 1 ? R : 0;
+      for (let x = -2 * R + off; x <= 4 * R; x += 2 * R) {
+        ops.push({ d: circle(x, y, R), erase: true });
+        for (const r of [88, 62, 36]) ops.push({ d: circle(x, y, r), stroke: 14 });
+        ops.push({ d: circle(x, y, 12) });
+      }
+    }
+    return { w: 200, h: 200, ops, tile: true };
+  }
+
+  const LIST = [
+    { id: 'bluete', name: 'Blüte', make: bluete },
+    { id: 'fisch', name: 'Fisch', make: fisch },
+    { id: 'lotus', name: 'Lotus', make: lotus },
+    { id: 'ginkgo', name: 'Ginkgo', make: ginkgo },
+    { id: 'zweig', name: 'Zweig', make: zweig },
+    { id: 'wellen', name: 'Wellen', make: wellen },
+  ];
+
+  /** Für Tests: Motiv als SVG-Text (schwarz auf weiß). */
+  function toSVG(m) {
+    let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${m.w} ${m.h}" width="${m.w}" height="${m.h}"><rect width="${m.w}" height="${m.h}" fill="#fff"/>`;
+    for (const o of m.ops) {
+      const col = o.erase ? '#fff' : '#000';
+      s += o.stroke ? `<path d="${o.d}" fill="none" stroke="${col}" stroke-width="${o.stroke}" stroke-linecap="round" stroke-linejoin="round"/>` : `<path d="${o.d}" fill="${col}"/>`;
+    }
+    return s + '</svg>';
+  }
+  /** Im Browser: Motiv auf einen 2D-Kontext zeichnen (schwarz auf weiß), skaliert auf die Zielbreite. */
+  function paint(ctx, m, scale) {
+    ctx.save(); ctx.scale(scale, scale);
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, m.w, m.h);
+    ctx.beginPath(); ctx.rect(0, 0, m.w, m.h); ctx.clip();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const o of m.ops) {
+      const p = new Path2D(o.d), col = o.erase ? '#fff' : '#000';
+      if (o.stroke) { ctx.strokeStyle = col; ctx.lineWidth = o.stroke; ctx.stroke(p); }
+      else { ctx.fillStyle = col; ctx.fill(p); }
+    }
+    ctx.restore();
+  }
+  return { LIST, toSVG, paint };
+});
+
+</script>
+<script>
+/* Motivvasen-Generator – Oberfläche */
+(function () {
+  'use strict';
+  const Core = window.VaseCore, Motifs = window.VaseMotifs;
+  const $ = (s, el) => (el || document).querySelector(s);
+  const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+  const nf = d => new Intl.NumberFormat('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const F0 = nf(0), F1 = nf(1), F2 = nf(2);
+  const f0 = v => F0.format(v), f1 = v => F1.format(v), f2 = v => F2.format(v);
+
+  function h(tag, attrs) {
+    const el = document.createElement(tag);
+    if (attrs) for (const k in attrs) {
+      const v = attrs[k];
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k === 'html') el.innerHTML = v;                 // nur für feste Symbol-Markups
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (let i = 2; i < arguments.length; i++) {
+      const kid = arguments[i];
+      if (Array.isArray(kid)) kid.forEach(c => c != null && c !== false && el.append(c));
+      else if (kid != null && kid !== false) el.append(kid);
+    }
+    return el;
+  }
+  const ICON = {
+    up: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 14V4M5.5 8 10 3.5 14.5 8M4 16.5h12"/></svg>',
+    trash: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l.7 10h6.6L14 6M8.5 9v4.5M11.5 9v4.5"/></svg>',
+    plus: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>',
+    down: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10M5.5 9 10 13.5 14.5 9M4 16.5h12"/></svg>',
+  };
+
+  /* ---------------------------------------------------------------- Zustand */
+
+  const QUALITY = { draft: { cell: 0.6, label: 'Entwurf · 0,6 mm' }, normal: { cell: 0.4, label: 'Normal · 0,4 mm' }, fine: { cell: 0.28, label: 'Fein · 0,28 mm' } };
+  const MATERIALS = { PLA: 1.24, PETG: 1.27, ABS: 1.04, ASA: 1.07, TPU: 1.21 };
+  const KIND = { image: 'Motiv', dots: 'Punkte', ring: 'Ring', zigzag: 'Zickzack', wave: 'Welle', meander: 'Mäander' };
+  // Jede Vorlage bringt eine Verteilung der drei Startbänder mit (t = Punkte oben, m = Motiv, l = Punkte unten)
+  const PRESETS = [
+    { id: 'bauch', name: 'Bauchvase', H: 135, pts: [[0, 31], [0.06, 38], [0.17, 46.5], [0.33, 53], [0.52, 55], [0.7, 52.5], [0.82, 46], [0.895, 38], [0.94, 33.5], [1, 36.2]],
+      t: { pos: 0.835, reps: 26, dotW: 7.4, dotH: 6 }, m: { pos: 0.44, height: 46, reps: 4 }, l: { pos: 0.105, reps: 24, rows: 2, dotW: 4.4, dotH: 5.4, gap: 2.6 } },
+    { id: 'zylinder', name: 'Zylinder', H: 120, pts: [[0, 40], [1, 40]],
+      t: { pos: 0.86, reps: 22, dotW: 6.4, dotH: 5.6 }, m: { pos: 0.5, height: 44, reps: 4 }, l: { pos: 0.13, reps: 20, rows: 2, dotW: 4.2, dotH: 5.2, gap: 2.4 } },
+    { id: 'flasche', name: 'Flasche', H: 180, pts: [[0, 33], [0.05, 37.5], [0.44, 38], [0.6, 30], [0.72, 17], [0.9, 13.5], [1, 17]],
+      t: { pos: 0.535, reps: 20, dotW: 6, dotH: 5.4 }, m: { pos: 0.255, height: 44, reps: 3 }, l: { pos: 0.07, reps: 20, rows: 2, dotW: 4.2, dotH: 5.2, gap: 2.4 } },
+    { id: 'kelch', name: 'Kelch', H: 150, pts: [[0, 27], [0.1, 24], [0.34, 31], [0.7, 46], [1, 52]],
+      t: { pos: 0.9, reps: 28, dotW: 6.8, dotH: 5.6 }, m: { pos: 0.62, height: 44, reps: 4 }, l: { pos: 0.22, reps: 16, rows: 2, dotW: 4.2, dotH: 5.2, gap: 2.4 } },
+    { id: 'amphore', name: 'Amphore', H: 190, pts: [[0, 21], [0.05, 26], [0.3, 46], [0.48, 50], [0.66, 44], [0.8, 25], [0.9, 19.5], [1, 26]],
+      t: { pos: 0.715, reps: 22, dotW: 6.4, dotH: 5.6 }, m: { pos: 0.46, height: 48, reps: 4 }, l: { pos: 0.15, reps: 18, rows: 2, dotW: 4.2, dotH: 5.2, gap: 2.4 } },
+    { id: 'kugel', name: 'Kugel', H: 110, pts: [[0, 33], [0.11, 43], [0.3, 53], [0.5, 56], [0.7, 52], [0.88, 39.5], [1, 31]],
+      t: { pos: 0.83, reps: 24, dotW: 6.6, dotH: 5.4 }, m: { pos: 0.47, height: 40, reps: 4 }, l: { pos: 0.12, reps: 22, rows: 2, dotW: 4, dotH: 4.8, gap: 2.2 } },
+    { id: 'schale', name: 'Schale', H: 70, pts: [[0, 36], [0.22, 49], [0.6, 64], [1, 70]],
+      t: { pos: 0.86, reps: 36, dotW: 7, dotH: 5.6 }, m: { pos: 0.5, height: 26, reps: 6 }, l: { pos: 0.15, reps: 26, rows: 1, dotW: 4.6, dotH: 4.6 } },
+  ];
+  const FONTS = {
+    serif: { label: 'Serif', css: '700 240px Georgia, "Times New Roman", "DejaVu Serif", serif' },
+    grotesk: { label: 'Grotesk', css: '600 240px "Barlow", "Bahnschrift", Arial, sans-serif' },
+    schmal: { label: 'Schmal', css: '600 240px "Barlow Condensed", "Bahnschrift", "Arial Narrow", sans-serif' },
+    schreib: { label: 'Schreibschrift', css: 'italic 600 240px "Segoe Script", "Snell Roundhand", "Brush Script MT", cursive' },
+  };
+  let uid = 0;
+  const newId = p => p + (++uid);
+
+  const state = {
+    H: 135, profile: [], preset: 'bauch', bodyColor: '#f1efe9',
+    wall: 2.4, floor: 2, depth: 0.8, raise: 0, quality: 'normal', minArea: 0.5, material: 'PLA',
+    bands: [], selBand: null, selPoint: -1, tab: 'bands',
+    starter: null, bandsTouched: false,          // Kennungen der drei Startbänder; ob schon an den Bändern gedreht wurde
+  };
+  const images = new Map();     // id → { id, name, sample, mode, threshold, auto, used, mask, w, h, coverage }
+  let model = null;             // letztes Ergebnis { parts, stats, warnings, zones }
+  let prof = null;              // Profil zum aktuellen Zustand (für Zeichnung und Kennwerte)
+
+  function bandDefaults(kind) {
+    const b = { id: newId('b'), kind, on: true, pos: 0.5, rot: 0 };
+    if (kind === 'image') Object.assign(b, { color: '#1b2f8a', height: 46, reps: 4, images: [], selImage: null, fit: 'contain', size: 100, mirrorAlt: false, invert: false, grow: 0, smooth: 1 });
+    if (kind === 'dots') Object.assign(b, { color: '#59b9e6', reps: 24, rows: 1, dotW: 6, dotH: 6, gap: 2.5, stagger: false });
+    if (kind === 'ring') Object.assign(b, { color: '#1b2f8a', height: 1.6 });
+    if (kind === 'zigzag') Object.assign(b, { color: '#1b2f8a', height: 12, reps: 18, line: 1.6 });
+    if (kind === 'wave') Object.assign(b, { color: '#1b2f8a', height: 10, reps: 12, line: 1.6 });
+    if (kind === 'meander') Object.assign(b, { color: '#1b2f8a', height: 12, line: 1.4 });
+    return b;
+  }
+  function setPreset(p) {
+    state.preset = p.id; state.H = p.H; state.selPoint = -1;
+    state.profile = p.pts.map(q => ({ v: q[0], r: q[1] }));
+    // Solange die Startbänder unberührt sind, wandern sie mit der Form an passende Stellen
+    if (state.starter && !state.bandsTouched) {
+      for (const k of ['t', 'm', 'l']) { const b = state.bands.find(x => x.id === state.starter[k]); if (b) Object.assign(b, p[k]); }
+    }
+  }
+  function bandLabel(b) {
+    const same = state.bands.filter(x => x.kind === b.kind);
+    return KIND[b.kind] + (same.length > 1 ? ' ' + (same.indexOf(b) + 1) : '');
+  }
+  function bandSummary(b) {
+    const z = f0(b.pos * state.H) + ' mm';
+    if (b.kind === 'image') return `${b.images.length || 'kein'} Bild${b.images.length === 1 ? '' : 'er'} · ${b.reps}× · ${f0(b.height)} mm hoch · Mitte ${z}`;
+    if (b.kind === 'dots') return `${b.reps * b.rows} Stück · ${f1(b.dotW)} × ${f1(b.dotH)} mm · Mitte ${z}`;
+    if (b.kind === 'ring') return `${f1(b.height)} mm breit · Mitte ${z}`;
+    if (b.kind === 'meander') return `${f0(b.height)} mm hoch · Linie ${f1(b.line)} mm · Mitte ${z}`;
+    return `${b.reps}× · ${f0(b.height)} mm hoch · Mitte ${z}`;
+  }
+
+  /* -------------------------------------------- Rechenkern (Worker mit Rückfall) */
+
+  function makeHandler(Core) {
+    const raw = new Map(), ready = new Map();
+    function prep(id, opts) {
+      const r = raw.get(id);
+      if (!r) return null;
+      const p = Core.prepareImage(r.rgba, r.w, r.h, opts);
+      ready.set(id, p);
+      return { id, w: p.w, h: p.h, mode: p.mode, threshold: p.threshold, autoThreshold: p.autoThreshold, coverage: p.coverage, bbox: p.bbox, mask: p.mask };
+    }
+    return function (msg) {
+      if (msg.type === 'image') { raw.set(msg.id, { rgba: msg.rgba, w: msg.w, h: msg.h }); return prep(msg.id, msg.opts); }
+      if (msg.type === 'image-opts') return prep(msg.id, msg.opts);
+      if (msg.type === 'drop') { raw.delete(msg.id); ready.delete(msg.id); return true; }
+      if (msg.type === 'build') {
+        const P = msg.params;
+        for (const b of P.bands) if (b.kind === 'image') b.images = (b.imageIds || []).map(id => ready.get(id)).filter(Boolean);
+        const r = Core.build(P);
+        return { parts: r.parts, stats: r.stats, warnings: r.warnings, zones: r.zones };
+      }
+      return null;
+    };
+  }
+  function workerMain(makeHandler) {
+    const handle = makeHandler(self.VaseCore);
+    self.onmessage = function (e) {
+      let out = null, err = null;
+      try { out = handle(e.data.msg); } catch (ex) { err = String((ex && ex.stack) || ex); }
+      const tr = [];
+      if (out && out.parts) for (const p of out.parts) tr.push(p.positions.buffer, p.indices.buffer, p.groups.buffer);
+      self.postMessage({ id: e.data.id, out, err }, tr);
+    };
+  }
+  const Engine = (function () {
+    let worker = null, seq = 0, local = null;
+    const waiting = new Map();
+    function fallback() {
+      if (worker) { try { worker.terminate(); } catch (e) { /* egal */ } }
+      worker = null;
+      if (!local) local = makeHandler(Core);
+      // offene Aufträge können nicht nachgeholt werden (Bilddaten wurden übergeben) → neu anstoßen
+      for (const w of waiting.values()) w.reject(new Error('Rechenkern neu gestartet'));
+      waiting.clear();
+    }
+    try {
+      const src = $('#core-src').textContent + '\n(' + workerMain.toString() + ')(' + makeHandler.toString() + ');';
+      worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      worker.onmessage = e => {
+        const w = waiting.get(e.data.id);
+        if (!w) return;
+        waiting.delete(e.data.id);
+        if (e.data.err) w.reject(new Error(e.data.err)); else w.resolve(e.data.out);
+      };
+      worker.onerror = () => { fallback(); document.dispatchEvent(new Event('engine-restart')); };
+    } catch (e) { worker = null; local = makeHandler(Core); }
+    return {
+      threaded: () => !!worker,
+      call(msg, transfer) {
+        if (worker) {
+          return new Promise((resolve, reject) => {
+            const id = ++seq; waiting.set(id, { resolve, reject });
+            worker.postMessage({ id, msg }, transfer || []);
+          });
+        }
+        return new Promise((resolve, reject) => setTimeout(() => { try { resolve(local(msg)); } catch (e) { reject(e); } }, 0));
+      },
+    };
+  })();
+
+  /* ------------------------------------------------------------ 3D-Vorschau */
+
+  function createView(canvas) {
+    const gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true });
+    if (!gl) return null;
+    const VS = `#version 300 es
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm; layout(location=2) in float aOcc;
+uniform mat4 uVP; out vec3 vN; out vec3 vP; out float vO;
+void main(){ vP=aPos; vN=aNrm; vO=aOcc; gl_Position=uVP*vec4(aPos,1.0); }`;
+    const FS = `#version 300 es
+precision highp float;
+in vec3 vN; in vec3 vP; in float vO;
+uniform vec3 uColor, uEye, uKey, uFill;
+out vec4 o;
+void main(){
+  vec3 N=normalize(vN), V=normalize(uEye-vP);
+  float ndl=dot(N,uKey), wrap=max((ndl+0.45)/1.45,0.0);
+  vec3 amb=mix(vec3(0.30,0.30,0.33),vec3(0.43,0.45,0.49),N.z*0.5+0.5);
+  vec3 lit=amb+vec3(1.0,0.975,0.93)*(0.56*wrap*wrap)+vec3(0.6,0.68,0.9)*(0.2*max(dot(N,uFill),0.0));
+  vec3 c=uColor*lit*vO;
+  float spec=pow(max(dot(N,normalize(uKey+V)),0.0),70.0)*0.22*step(0.0,ndl);
+  float rim=pow(1.0-max(dot(N,V),0.0),4.0)*0.08;
+  c+=(spec+rim)*vO;
+  o=vec4(pow(clamp(c,0.0,1.0),vec3(1.0/2.2)),1.0);
+}`;
+    const SVS = `#version 300 es
+layout(location=0) in vec2 aQ; uniform mat4 uVP; uniform float uR; out vec2 vQ;
+void main(){ vQ=aQ; gl_Position=uVP*vec4(aQ*uR*3.2,-0.03,1.0); }`;
+    const SFS = `#version 300 es
+precision highp float;
+in vec2 vQ; uniform float uA; out vec4 o;
+void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0))*smoothstep(3.2,2.3,r); o=vec4(0.0,0.0,0.0,a); }`;
+    let prog, sprog, quad, loc = {}, sloc = {};
+    let meshes = [];
+    function compile(vs, fs) {
+      const p = gl.createProgram();
+      for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+        const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+        gl.attachShader(p, s);
+      }
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      return p;
+    }
+    function init() {
+      prog = compile(VS, FS); sprog = compile(SVS, SFS);
+      for (const n of ['uVP', 'uColor', 'uEye', 'uKey', 'uFill']) loc[n] = gl.getUniformLocation(prog, n);
+      for (const n of ['uVP', 'uR', 'uA']) sloc[n] = gl.getUniformLocation(sprog, n);
+      quad = gl.createVertexArray(); gl.bindVertexArray(quad);
+      const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.bindVertexArray(null);
+    }
+    init();
+
+    const cam = { az: 0.72, el: 0.2, zoom: 1, H: 100, R: 50 };
+    let spin = false, dirty = true, raf = 0, last = 0, lastParts = null;
+    const lin = hex => { const n = parseInt(hex.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255].map(c => Math.pow(c, 2.2)); };
+
+    // Glatte Normalen je Glättungsgruppe; Taschenwände bleiben kantig
+    function toBuffers(part) {
+      const P = part.positions, T = part.indices, G = part.groups, nv = P.length / 3, nt = G.length, NG = 7, G_WALL = 2;
+      const map = new Int32Array(nv * NG).fill(-1);
+      const pos = new Float32Array(nt * 9), nrm = new Float32Array(nt * 9), occ = new Float32Array(nt * 3), idx = new Uint32Array(nt * 3);
+      const Hh = cam.H || 1;
+      let n = 0;
+      for (let t = 0; t < nt; t++) {
+        const g = G[t], a = 3 * T[3 * t], b = 3 * T[3 * t + 1], c = 3 * T[3 * t + 2];
+        const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        for (let k = 0; k < 3; k++) {
+          const v = T[3 * t + k];
+          let rv;
+          if (g === G_WALL) rv = -1; else rv = map[v * NG + g];
+          if (rv < 0) {
+            rv = n++;
+            if (g !== G_WALL) map[v * NG + g] = rv;
+            pos[3 * rv] = P[3 * v]; pos[3 * rv + 1] = P[3 * v + 1]; pos[3 * rv + 2] = P[3 * v + 2];
+            const zr = clamp(P[3 * v + 2] / Hh, 0, 1);
+            occ[rv] = (g === 3 || g === 6) ? 0.3 + 0.7 * zr * zr * zr : (g === 1 || g === 2) ? 0.82 : 1;
+          }
+          nrm[3 * rv] += nx; nrm[3 * rv + 1] += ny; nrm[3 * rv + 2] += nz;
+          idx[3 * t + k] = rv;
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        const l = Math.hypot(nrm[3 * i], nrm[3 * i + 1], nrm[3 * i + 2]) || 1;
+        nrm[3 * i] /= l; nrm[3 * i + 1] /= l; nrm[3 * i + 2] /= l;
+      }
+      return { pos: pos.subarray(0, 3 * n), nrm: nrm.subarray(0, 3 * n), occ: occ.subarray(0, n), idx };
+    }
+    function setParts(parts) {
+      lastParts = parts;
+      for (const m of meshes) { gl.deleteVertexArray(m.vao); m.bufs.forEach(b => gl.deleteBuffer(b)); }
+      meshes = [];
+      for (const part of parts) {
+        const B = toBuffers(part), vao = gl.createVertexArray(), bufs = [];
+        gl.bindVertexArray(vao);
+        const attr = (i, data, size) => { const b = gl.createBuffer(); bufs.push(b); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, size, gl.FLOAT, false, 0, 0); };
+        attr(0, B.pos, 3); attr(1, B.nrm, 3); attr(2, B.occ, 1);
+        const ib = gl.createBuffer(); bufs.push(ib); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, B.idx, gl.STATIC_DRAW);
+        meshes.push({ vao, bufs, count: B.idx.length, part });
+      }
+      gl.bindVertexArray(null);
+      request();
+    }
+    function mul(a, b) {
+      const o = new Float32Array(16);
+      for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+      return o;
+    }
+    const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    function draw() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2), w = Math.max(2, Math.round(canvas.clientWidth * dpr)), hh = Math.max(2, Math.round(canvas.clientHeight * dpr));
+      if (canvas.width !== w || canvas.height !== hh) { canvas.width = w; canvas.height = hh; }
+      gl.viewport(0, 0, w, hh);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      const aspect = w / hh, fovy = 26 * Math.PI / 180, fovx = 2 * Math.atan(Math.tan(fovy / 2) * aspect);
+      const rad = Math.hypot(cam.H / 2, cam.R) * 1.04;
+      const dist = rad / Math.sin(Math.min(fovy, fovx) / 2) / cam.zoom;
+      const tz = cam.H * 0.47, ce = Math.cos(cam.el), se = Math.sin(cam.el);
+      const eye = [dist * ce * Math.cos(cam.az), dist * ce * Math.sin(cam.az), tz + dist * se];
+      const zax = norm([eye[0], eye[1], eye[2] - tz]), xax = norm(cross([0, 0, 1], zax)), yax = cross(zax, xax);
+      const view = new Float32Array([xax[0], yax[0], zax[0], 0, xax[1], yax[1], zax[1], 0, xax[2], yax[2], zax[2], 0,
+        -(xax[0] * eye[0] + xax[1] * eye[1] + xax[2] * eye[2]), -(yax[0] * eye[0] + yax[1] * eye[1] + yax[2] * eye[2]), -(zax[0] * eye[0] + zax[1] * eye[1] + zax[2] * eye[2]), 1]);
+      const near = Math.max(1, dist - rad * 1.6), far = dist + rad * 4, f = 1 / Math.tan(fovy / 2), nfi = 1 / (near - far);
+      const proj = new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nfi, -1, 0, 0, 2 * far * near * nfi, 0]);
+      const vp = mul(proj, view);
+      gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
+      // weicher Schatten auf der Standfläche
+      gl.useProgram(sprog); gl.uniformMatrix4fv(sloc.uVP, false, vp); gl.uniform1f(sloc.uR, cam.R); gl.uniform1f(sloc.uA, 0.3);
+      gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE);
+      gl.bindVertexArray(quad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.depthMask(true); gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE);
+      gl.useProgram(prog); gl.uniformMatrix4fv(loc.uVP, false, vp); gl.uniform3fv(loc.uEye, eye);
+      gl.uniform3fv(loc.uKey, norm([-0.55 * xax[0] + 0.7 * yax[0] + 0.62 * zax[0], -0.55 * xax[1] + 0.7 * yax[1] + 0.62 * zax[1], -0.55 * xax[2] + 0.7 * yax[2] + 0.62 * zax[2]]));
+      gl.uniform3fv(loc.uFill, norm([0.85 * xax[0] + 0.1 * yax[0] + 0.45 * zax[0], 0.85 * xax[1] + 0.1 * yax[1] + 0.45 * zax[1], 0.85 * xax[2] + 0.1 * yax[2] + 0.45 * zax[2]]));
+      for (const m of meshes) {
+        gl.uniform3fv(loc.uColor, lin(m.part.color));
+        gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+      }
+      gl.bindVertexArray(null);
+    }
+    function frame(t) {
+      raf = 0;
+      if (spin) { const dt = Math.min(0.05, (t - last) / 1000 || 0); cam.az += dt * 0.32; dirty = true; }
+      last = t;
+      if (dirty) { dirty = false; draw(); }
+      if (spin) raf = requestAnimationFrame(frame);
+    }
+    function request() { dirty = true; if (!raf) raf = requestAnimationFrame(frame); }
+
+    // Bedienung: ziehen dreht, Mausrad oder zwei Finger zoomen
+    const ptrs = new Map(); let pinch = 0, onTouch = null;
+    canvas.addEventListener('pointerdown', e => {
+      canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0;
+      if (onTouch) onTouch();
+    });
+    canvas.addEventListener('pointermove', e => {
+      const p = ptrs.get(e.pointerId); if (!p) return;
+      const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY;
+      if (ptrs.size === 1) { cam.az -= dx * 0.0085; cam.el = clamp(cam.el + dy * 0.006, -0.12, 1.45); }
+      else if (ptrs.size === 2) {
+        const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (pinch) cam.zoom = clamp(cam.zoom * d / pinch, 0.45, 4);
+        pinch = d;
+      }
+      request();
+    });
+    const up = e => { ptrs.delete(e.pointerId); pinch = 0; };
+    canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('wheel', e => { e.preventDefault(); cam.zoom = clamp(cam.zoom * Math.exp(-e.deltaY * 0.0012), 0.45, 4); if (onTouch) onTouch(); request(); }, { passive: false });
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); });
+    canvas.addEventListener('webglcontextrestored', () => { meshes = []; init(); if (lastParts) setParts(lastParts); });
+    new ResizeObserver(request).observe(canvas);
+
+    return {
+      setParts, request,
+      fit(H, R) { cam.H = H; cam.R = R; request(); },
+      setSpin(on) { spin = on; last = performance.now(); request(); },
+      home() { cam.az = 0.72; cam.el = 0.2; cam.zoom = 1; request(); },
+      onTouch(fn) { onTouch = fn; },
+      recolor: request,
+    };
+  }
+
+  /* ---------------------------------------------------------- Bilder laden */
+
+  async function decodeFile(file) {
+    let src, w, hgt;
+    try { src = await createImageBitmap(file); w = src.width; hgt = src.height; }
+    catch (e) {
+      src = await new Promise((resolve, reject) => {
+        const img = new Image(), url = URL.createObjectURL(file);
+        img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('unlesbar')); };
+        img.src = url;
+      });
+      w = src.naturalWidth || 600; hgt = src.naturalHeight || 600;
+    }
+    const big = Math.max(w, hgt), s = big > 900 ? 900 / big : big < 420 ? 420 / big : 1;
+    const cw = Math.max(8, Math.round(w * s)), ch = Math.max(8, Math.round(hgt * s));
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, 0, 0, cw, ch);
+    if (src.close) src.close();
+    return { rgba: ctx.getImageData(0, 0, cw, ch).data, w: cw, h: ch };
+  }
+  function sampleImage(id) {
+    const def = Motifs.LIST.find(m => m.id === id), m = def.make(), s = 760 / Math.max(m.w, m.h);
+    const c = document.createElement('canvas'); c.width = Math.round(m.w * s); c.height = Math.round(m.h * s);
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    Motifs.paint(ctx, m, s);
+    return { rgba: ctx.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height, name: def.name, tile: !!m.tile };
+  }
+  let imageWork = 0;                                            // laufende Bildaufträge
+  async function textImage(text, key) {
+    const font = (FONTS[key] || FONTS.serif).css;
+    try { await document.fonts.load(font, text); } catch (e) { /* Ersatzschrift */ }
+    const c = document.createElement('canvas'), ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.font = font;
+    const m = ctx.measureText(text), pad = 26;
+    const left = Math.max(0, m.actualBoundingBoxLeft || 0), right = Math.max(m.actualBoundingBoxRight || 0, m.width);
+    const asc = m.actualBoundingBoxAscent || 180, desc = m.actualBoundingBoxDescent || 60;
+    const w = Math.ceil(left + right) + 2 * pad, hh = Math.ceil(asc + desc) + 2 * pad, k = Math.min(1, 1500 / w);
+    c.width = Math.max(8, Math.round(w * k)); c.height = Math.max(8, Math.round(hh * k));
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.scale(k, k); ctx.font = font; ctx.fillStyle = '#000'; ctx.textBaseline = 'alphabetic';
+    ctx.fillText(text, pad + left, pad + asc);
+    return { rgba: ctx.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
+  }
+  async function registerImage(band, data, name, sampleId, choice) {
+    const id = newId('img');
+    let info;
+    choice = choice || 'auto';
+    imageWork++;
+    try {
+      info = await Engine.call({ type: 'image', id, rgba: data.rgba, w: data.w, h: data.h, opts: { mode: choice, threshold: null, smooth: band.smooth } },
+        Engine.threaded() ? [data.rgba.buffer] : undefined);
+    } finally { imageWork--; }
+    // choice: was der Mensch gewählt hat ('auto' …), mode: welche Regel tatsächlich gilt
+    images.set(id, { id, name, sample: sampleId || null, choice, mode: info.mode, threshold: null, auto: info.autoThreshold, used: info.threshold, mask: info.mask, w: info.w, h: info.h, coverage: info.coverage });
+    band.images.push(id); band.selImage = id;
+    return id;
+  }
+  const imageJobs = new Map();
+  let imageUI = null;                                           // Anzeige zum gerade aufgeklappten Bild
+  function refreshImage(id) {
+    const band = state.bands.find(b => b.kind === 'image' && b.images.includes(id)), im = images.get(id);
+    if (!band || !im) return;
+    const job = imageJobs.get(id) || { running: false, again: false };
+    imageJobs.set(id, job);
+    if (job.running) { job.again = true; return; }
+    job.running = true; imageWork++;
+    (async () => {
+      do {
+        job.again = false;
+        try {
+          const info = await Engine.call({ type: 'image-opts', id, opts: { mode: im.choice, threshold: im.threshold, smooth: band.smooth } });
+          if (info) { im.mask = info.mask; im.mode = info.mode; im.used = info.threshold; im.auto = info.autoThreshold; im.coverage = info.coverage; }
+          if (imageUI && imageUI.id === id) imageUI.sync();
+        } catch (e) { /* wird beim nächsten Durchlauf erneut versucht */ }
+        paintThumbs(); requestBuild();
+      } while (job.again);
+      job.running = false; imageWork--;
+    })();
+  }
+  function drawThumb(canvas, im, color) {
+    const n = parseInt(color.slice(1), 16), r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255;
+    const tmp = document.createElement('canvas'); tmp.width = im.w; tmp.height = im.h;
+    const tctx = tmp.getContext('2d'), id = tctx.createImageData(im.w, im.h), d = id.data, m = im.mask;
+    for (let i = 0, o = 0; i < m.length; i++, o += 4) if (m[i]) { d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255; }
+    tctx.putImageData(id, 0, 0);
+    const ctx = canvas.getContext('2d'), S = canvas.width, k = Math.min((S - 10) / im.w, (S - 10) / im.h);
+    ctx.clearRect(0, 0, S, S); ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(tmp, (S - im.w * k) / 2, (S - im.h * k) / 2, im.w * k, im.h * k);
+  }
+  function paintThumbs() {
+    document.querySelectorAll('canvas[data-img]').forEach(c => {
+      const im = images.get(c.dataset.img), band = state.bands.find(b => b.kind === 'image' && b.images.includes(c.dataset.img));
+      if (im && band) drawThumb(c, im, band.color);
+    });
+  }
+
+  /* --------------------------------------------------------- Rechenschleife */
+
+  let view = null, building = false, pending = false, busyTimer = 0, lastFit = '';
+  function snapshot() {
+    return {
+      H: state.H, profile: state.profile.map(p => ({ v: p.v, r: p.r })),
+      wall: state.wall, floor: state.floor, depth: state.depth, raise: state.raise,
+      cell: QUALITY[state.quality].cell, minArea: state.minArea, bodyColor: state.bodyColor,
+      bands: state.bands.map(b => {
+        const o = Object.assign({}, b, { off: !b.on, name: bandLabel(b) });
+        if (b.kind === 'image') { o.imageIds = b.images.slice(); delete o.images; }
+        return o;
+      }),
+    };
+  }
+  function requestBuild() { pending = true; if (!building) runBuild(); }
+  async function runBuild() {
+    building = true;
+    while (pending) {
+      pending = false;
+      clearTimeout(busyTimer); busyTimer = setTimeout(() => { $('#busy').hidden = false; }, 260);
+      try {
+        const res = await Engine.call({ type: 'build', params: snapshot() });
+        if (res) applyModel(res);
+      } catch (e) {
+        console.error(e);
+        showStatus('Die Geometrie konnte nicht berechnet werden: ' + e.message, true);
+      }
+      clearTimeout(busyTimer); $('#busy').hidden = true;
+    }
+    building = false;
+  }
+  function applyModel(res) {
+    model = res;
+    model.parts[0].color = state.bodyColor;
+    if (view) {
+      const key = res.stats.H.toFixed(1) + '/' + res.stats.dMax.toFixed(1);
+      if (key !== lastFit) { lastFit = key; view.fit(res.stats.H, res.stats.dMax / 2); }
+      view.setParts(res.parts);
+    }
+    renderTitleBlock(); renderNotes(); renderFiles();
+  }
+  function changed(what) {
+    // what: 'shape' → Zeichnung neu, 'band' → Kopfzeilen neu
+    if (what === 'shape') { prof = null; drawEditor(); syncShapeFields(); }
+    if (what === 'band') { updateBandHeads(); drawEditor(); }
+    requestBuild();
+  }
+
+  /* -------------------------------------------------------------- Bausteine */
+
+  function digitsOf(step) { const s = String(step); return s.indexOf('.') < 0 ? 0 : s.length - s.indexOf('.') - 1; }
+  /** Schieberegler mit Zahlenfeld. o: { min, max, step, unit, get, set } – min/max dürfen Funktionen sein. */
+  function field(id, label, o) {
+    const val = k => typeof o[k] === 'function' ? o[k]() : o[k], dg = digitsOf(o.step);
+    const range = h('input', { type: 'range', id: id + '-r', step: o.step, 'aria-label': label, tabindex: '-1' });
+    const num = h('input', { type: 'number', id, step: o.step, inputmode: 'decimal' });
+    const show = v => (+v).toFixed(dg);
+    function limits() { range.min = num.min = val('min'); range.max = num.max = val('max'); }
+    range.addEventListener('input', () => { const v = +range.value; num.value = show(v); o.set(v); });
+    num.addEventListener('change', () => {
+      let v = parseFloat(String(num.value).replace(',', '.'));
+      if (!isFinite(v)) v = o.get();
+      v = clamp(v, val('min'), val('max'));
+      range.value = v; num.value = show(v); o.set(v);
+    });
+    const el = h('div', { class: 'field' }, h('label', { for: id, text: label }), range, h('span', { class: 'num' }, num, h('span', { text: o.unit || '' })));
+    el.update = () => { limits(); const v = clamp(o.get(), val('min'), val('max')); range.value = v; num.value = show(v); };
+    el.update();
+    return el;
+  }
+  function seg(id, label, options, get, set) {
+    const wrap = h('div', { class: 'seg', role: 'group', 'aria-label': label, id });
+    for (const [value, text] of options) {
+      wrap.append(h('button', { type: 'button', text, 'aria-pressed': String(get() === value), onclick: () => {
+        set(value); wrap.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(options[i][0] === value)));
+      } }));
+    }
+    return wrap;
+  }
+  function check(id, label, get, set) {
+    const input = h('input', { type: 'checkbox', id });
+    input.checked = !!get();
+    input.addEventListener('change', () => set(input.checked));
+    return h('label', { class: 'check', for: id }, input, h('span', { text: label }));
+  }
+  function group(title) {
+    const g = h('div', { class: 'group' }, title ? h('h2', { text: title }) : null);
+    for (let i = 1; i < arguments.length; i++) if (arguments[i]) g.append(arguments[i]);
+    return g;
+  }
+
+  /* ------------------------------------------------------- Reiter „Form“ */
+
+  let shapeFields = [];
+  function currentProfile() { return prof || (prof = Core.makeProfile(state.profile, state.H, state.wall)); }
+  function maxR() { return Math.max.apply(null, state.profile.map(p => p.r)); }
+  function syncShapeFields() { shapeFields.forEach(f => f.update()); renderPoints(); }
+
+  function renderForm() {
+    const p = $('#p-form'); p.textContent = '';
+    const presets = h('div', { class: 'chips', id: 'presets' }, PRESETS.map(pr => h('button', {
+      class: 'chip', type: 'button', text: pr.name, 'aria-pressed': String(state.preset === pr.id),
+      onclick: () => { setPreset(pr); renderForm(); renderBands(); changed('shape'); },
+    })));
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'drawing'); svg.setAttribute('id', 'editor'); svg.setAttribute('viewBox', '0 0 360 300');
+    svg.setAttribute('tabindex', '0'); svg.setAttribute('role', 'application');
+    svg.setAttribute('aria-label', 'Halbschnitt der Vase. Stützpunkte ziehen; mit den Pfeiltasten wird der gewählte Punkt verschoben.');
+    // ed-dyn wird bei jeder Änderung neu gezeichnet; in ed-keep parkt der gerade gezogene Griff, damit die Berührung nicht abreißt
+    for (const gid of ['ed-dyn', 'ed-keep']) { const g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.setAttribute('id', gid); svg.append(g); }
+    bindEditor(svg);
+    const fH = field('f-height', 'Höhe', { min: 30, max: 320, step: 1, unit: 'mm', get: () => state.H, set: v => { state.H = v; state.preset = null; markPreset(); changed('shape'); } });
+    const fD = field('f-dia', 'Durchmesser', { min: 24, max: 280, step: 1, unit: 'mm', get: () => 2 * maxR(), set: v => {
+      const k = v / (2 * maxR()); state.profile.forEach(q => { q.r = Math.max(6, q.r * k); }); state.preset = null; markPreset(); changed('shape');
+    } });
+    shapeFields = [fH, fD];
+    const color = h('input', { type: 'color', id: 'f-bodycolor', value: state.bodyColor, 'aria-label': 'Farbe des Körpers' });
+    color.addEventListener('input', () => {
+      state.bodyColor = color.value;
+      if (model) { model.parts[0].color = color.value; if (view) view.recolor(); renderFiles(); }
+      document.querySelectorAll('.thumb .pick').forEach(b => { b.style.background = color.value; });
+      drawEditor();
+    });
+    p.append(
+      group('Grundform', presets),
+      group('Halbschnitt', svg,
+        h('p', { class: 'help', text: 'Punkte ziehen formt die Kontur. Doppelklick auf die Kontur setzt einen Punkt, Doppelklick auf einen Punkt löscht ihn.' }),
+        fH, fD),
+      group('Stützpunkte', h('div', { id: 'points' }),
+        h('div', { class: 'chips' }, h('button', { class: 'chip', type: 'button', id: 'pt-add', html: ICON.plus, onclick: addPointInGap }, h('span', { text: 'Punkt hinzufügen' })))),
+      group('Körper', h('div', { class: 'rowline' }, color, h('label', { for: 'f-bodycolor', class: 'help', text: 'Farbe in der Vorschau. Das Filament weist du im Slicer zu.' })))
+    );
+    drawEditor(); renderPoints();
+  }
+  function markPreset() { document.querySelectorAll('#presets .chip').forEach((c, i) => c.setAttribute('aria-pressed', String(PRESETS[i].id === state.preset))); }
+
+  function renderPoints() {
+    const box = $('#points'); if (!box) return;
+    const order = state.profile.map((q, i) => i).sort((a, b) => state.profile[b].v - state.profile[a].v);
+    const rows = order.map(i => {
+      const q = state.profile[i], end = q.v === 0 || q.v === 1, last = state.profile.length <= 2;
+      const zIn = h('input', { type: 'number', id: 'pt-z-' + i, step: '1', min: '0', max: String(state.H), 'aria-label': 'Höhe des Stützpunkts', value: (q.v * state.H).toFixed(0) });
+      zIn.disabled = end;
+      zIn.addEventListener('change', () => { const v = parseFloat(zIn.value); if (isFinite(v)) movePoint(i, clamp(v / state.H, 0, 1), null); else renderPoints(); });
+      const dIn = h('input', { type: 'number', id: 'pt-d-' + i, step: '0.5', min: '12', max: '320', 'aria-label': 'Durchmesser am Stützpunkt', value: (2 * q.r).toFixed(1) });
+      dIn.addEventListener('change', () => { const v = parseFloat(dIn.value); if (isFinite(v)) movePoint(i, null, v / 2); else renderPoints(); });
+      const del = h('button', { class: 'x', type: 'button', title: 'Punkt löschen', 'aria-label': 'Punkt löschen', text: '×', onclick: () => removePoint(i) });
+      del.disabled = end || last;
+      const tr = h('tr', { class: i === state.selPoint ? 'sel' : null },
+        h('td', { text: q.v === 1 ? 'Rand' : q.v === 0 ? 'Fuß' : '' }),
+        h('td', null, h('span', { class: 'num' }, zIn, h('span', { text: 'mm' }))),
+        h('td', null, h('span', { class: 'num' }, dIn, h('span', { text: 'mm' }))),
+        h('td', null, del));
+      tr.addEventListener('focusin', () => { if (state.selPoint !== i) { state.selPoint = i; drawEditor(); box.querySelectorAll('tr').forEach(r => r.classList.remove('sel')); tr.classList.add('sel'); } });
+      return tr;
+    });
+    box.textContent = '';
+    box.append(h('table', { class: 'pts' }, h('thead', null, h('tr', null, h('th'), h('th', { text: 'Höhe' }), h('th', { text: 'Ø außen' }), h('th'))), h('tbody', null, rows)));
+  }
+  function sortProfile() {
+    const sel = state.profile[state.selPoint];
+    state.profile.sort((a, b) => a.v - b.v);
+    state.selPoint = sel ? state.profile.indexOf(sel) : -1;
+  }
+  function movePoint(i, v, r) {
+    const q = state.profile[i]; if (!q) return;
+    if (r != null) q.r = clamp(r, 6, 160);
+    if (v != null && q.v !== 0 && q.v !== 1) {
+      const taken = state.profile.filter(x => x !== q).map(x => x.v);
+      v = clamp(v, 0.015, 0.985);
+      while (taken.some(t => Math.abs(t - v) < 0.012)) v += 0.012;
+      q.v = clamp(v, 0.015, 0.985);
+    }
+    state.preset = null; markPreset(); sortProfile(); changed('shape');
+  }
+  function removePoint(i) {
+    const q = state.profile[i];
+    if (!q || q.v === 0 || q.v === 1 || state.profile.length <= 2) return;
+    state.profile.splice(i, 1); state.selPoint = -1; state.preset = null; markPreset(); changed('shape');
+  }
+  function addPoint(v) {
+    v = clamp(v, 0.02, 0.98);
+    if (state.profile.some(q => Math.abs(q.v - v) < 0.02)) return;
+    const q = { v, r: currentProfile().R(v * state.H) };
+    state.profile.push(q); state.profile.sort((a, b) => a.v - b.v);
+    state.selPoint = state.profile.indexOf(q); state.preset = null; markPreset(); changed('shape');
+  }
+
+  function addPointInGap() {
+    let best = 0, at = 0.5;
+    for (let i = 0; i + 1 < state.profile.length; i++) { const g = state.profile[i + 1].v - state.profile[i].v; if (g > best) { best = g; at = (state.profile[i].v + state.profile[i + 1].v) / 2; } }
+    if (best > 0.05) addPoint(at);
+  }
+
+  // --- Halbschnitt-Zeichnung
+  const ED = { W: 360, Hh: 300, fit: null, drag: null };
+  function editorFit() {
+    if (ED.drag) return ED.drag.fit;
+    const padL = 16, padR = 48, padT = 16, padB = 42, P = currentProfile();
+    const s = Math.min((ED.W - padL - padR) / (2 * P.rmax), (ED.Hh - padT - padB) / state.H);
+    return (ED.fit = { s, cx: padL + (ED.W - padL - padR) / 2, y0: padT + ((ED.Hh - padT - padB) - state.H * s) / 2 });
+  }
+  function drawEditor() {
+    const svg = $('#editor'); if (!svg) return;
+    const P = currentProfile(), H = state.H, F = editorFit(), s = F.s, cx = F.cx;
+    const X = r => cx + r * s, Xl = r => cx - r * s, Y = z => F.y0 + (H - z) * s, n = 90, q = v => v.toFixed(1);
+    const outer = [], inner = [], left = [], floor = clamp(state.floor, 0.4, H * 0.5);
+    for (let k = 0; k <= n; k++) { const z = H * k / n, r = P.R(z); outer.push(q(X(r)) + ' ' + q(Y(z))); left.push(q(Xl(r)) + ' ' + q(Y(z))); }
+    for (let k = n; k >= 0; k--) { const z = floor + (H - floor) * k / n; inner.push(q(X(P.Rin(z))) + ' ' + q(Y(z))); }
+    let o = '<defs><pattern id="hatch" width="4.6" height="4.6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="d-hatch" x1="0" y1="0" x2="0" y2="4.6"/></pattern>'
+      + `<clipPath id="clipL"><path d="M${q(cx)} ${q(Y(0))}L${left.join('L')}L${q(cx)} ${q(Y(H))}Z"/></clipPath></defs>`;
+    // linke Hälfte: Ansicht mit Bändern
+    o += `<path d="M${q(cx)} ${q(Y(0))}L${left.join('L')}L${q(cx)} ${q(Y(H))}Z" fill="${state.bodyColor}" stroke="none"/>`;
+    o += '<g clip-path="url(#clipL)">';
+    for (const b of state.bands) {
+      if (!b.on) continue;
+      const hh = Core.bandWindowHeight(b), c = clamp(b.pos * H, hh / 2, H - hh / 2);
+      const y1 = Y(c + hh / 2), y2 = Y(c - hh / 2), x1 = Xl(P.rmax) - 2;
+      o += `<rect x="${q(x1)}" y="${q(y1)}" width="${q(P.rmax * s + 2)}" height="${q(hh * s)}" fill="${b.color}" opacity="${b === selectedBand() ? 0.62 : 0.34}"/>`;
+      o += `<path d="M${q(x1)} ${q(y1)}H${q(cx)}M${q(x1)} ${q(y2)}H${q(cx)}" stroke="${b.color}" stroke-width="1" fill="none"/>`;
+    }
+    o += '</g>';
+    o += `<path class="d-ink" d="M${q(cx)} ${q(Y(0))}L${left.join('L')}L${q(cx)} ${q(Y(H))}"/>`;
+    // rechte Hälfte: Schnitt mit Schraffur
+    const sect = `M${q(cx)} ${q(Y(0))}L${outer.join('L')}L${inner.join('L')}L${q(cx)} ${q(Y(floor))}Z`;
+    o += `<path d="${sect}" fill="url(#hatch)" stroke="none"/>`;
+    // Einlagen im Schnitt
+    const depth = clamp(state.depth, 0.2, state.wall - 0.4);
+    for (const b of state.bands) {
+      if (!b.on) continue;
+      const hh = Core.bandWindowHeight(b), c = clamp(b.pos * H, hh / 2, H - hh / 2), a = [], bck = [];
+      for (let k = 0; k <= 12; k++) { const z = c - hh / 2 + hh * k / 12, r = P.R(z); a.push(q(X(r + state.raise)) + ' ' + q(Y(z))); bck.push(q(X(r - depth)) + ' ' + q(Y(z))); }
+      o += `<path d="M${a.join('L')}L${bck.reverse().join('L')}Z" fill="${b.color}" stroke="none"/>`;
+    }
+    o += `<path class="d-ink" d="${sect}"/>`;
+    // zu steile Abschnitte hervorheben
+    let run = [];
+    const flush = () => { if (run.length > 1) o += `<path class="d-warn" d="M${run.join('L')}"/>`; run = []; };
+    for (let k = 0; k <= n; k++) { const z = H * k / n; if (Math.atan(Math.abs(P.dR(z))) * 180 / Math.PI > 55) run.push(q(X(P.R(z))) + ' ' + q(Y(z))); else flush(); }
+    flush();
+    // Mittellinie
+    o += `<path class="d-axis" d="M${q(cx)} ${q(Y(H) - 9)}V${q(Y(0) + 9)}"/>`;
+    // Bemaßung: Höhe rechts, größter Durchmesser unten
+    const xd = X(P.rmax) + 22, yT = Y(H), yB = Y(0);
+    o += `<path class="d-thin" d="M${q(X(P.R(H)) + 3)} ${q(yT)}H${q(xd + 5)}M${q(X(P.R(0)) + 3)} ${q(yB)}H${q(xd + 5)}M${q(xd)} ${q(yT)}V${q(yB)}"/>`;
+    o += `<path class="d-arrow" d="M${q(xd)} ${q(yT)}l-2.3 8h4.6ZM${q(xd)} ${q(yB)}l-2.3 -8h4.6Z"/>`;
+    o += `<text x="${q(xd - 4)}" y="${q((yT + yB) / 2)}" text-anchor="middle" transform="rotate(-90 ${q(xd - 4)} ${q((yT + yB) / 2)})">${f0(H)}</text>`;
+    const yd = yB + 22, zm = P.zAtMax, xl = Xl(P.rmax), xr = X(P.rmax);
+    o += `<path class="d-thin" d="M${q(xl)} ${q(Y(zm) + 3)}V${q(yd + 5)}M${q(xr)} ${q(Y(zm) + 3)}V${q(yd + 5)}M${q(xl)} ${q(yd)}H${q(xr)}"/>`;
+    o += `<path class="d-arrow" d="M${q(xl)} ${q(yd)}l8 -2.3v4.6ZM${q(xr)} ${q(yd)}l-8 -2.3v4.6Z"/>`;
+    o += `<text x="${q(cx)} " y="${q(yd - 4)}" text-anchor="middle">⌀${f0(2 * P.rmax)}</text>`;
+    // Stützpunkte
+    state.profile.forEach((pt, i) => {
+      const x = X(pt.r), y = Y(pt.v * H);
+      o += `<circle class="d-handle${i === state.selPoint ? ' sel' : ''}" cx="${q(x)}" cy="${q(y)}" r="5"/><circle class="d-hit" data-pt="${i}" cx="${q(x)}" cy="${q(y)}" r="15"/>`;
+    });
+    svg.querySelector('#ed-dyn').innerHTML = o;
+  }
+  function bindEditor(svg) {
+    const toView = e => { const m = svg.getScreenCTM(); if (!m) return { x: 0, y: 0 }; const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()); return { x: p.x, y: p.y }; };
+    const fromView = (p, F) => ({ r: (p.x - F.cx) / F.s, v: (F.y0 + state.H * F.s - p.y) / (state.H * F.s) });
+    // Die Zeichnung wird bei jedem Druck neu aufgebaut; dadurch entfallen click/dblclick des Browsers.
+    // Getroffen wird deshalb nach Ort, und der Doppelklick (Doppeltipp) wird selbst erkannt.
+    const hitPoint = p => {
+      const F = editorFit(); let best = -1, bd = 15;
+      state.profile.forEach((pt, i) => { const d = Math.hypot(p.x - (F.cx + pt.r * F.s), p.y - (F.y0 + (state.H - pt.v * state.H) * F.s)); if (d < bd) { bd = d; best = i; } });
+      return best;
+    };
+    let lastTap = { t: 0, x: 0, y: 0, onPoint: false };
+    svg.addEventListener('pointerdown', e => {
+      if (e.button > 0) return;
+      const p = toView(e), i = hitPoint(p), now = performance.now();
+      const dbl = now - lastTap.t < 420 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 10 && lastTap.onPoint === (i >= 0);
+      lastTap = { t: dbl ? 0 : now, x: p.x, y: p.y, onPoint: i >= 0 };
+      if (dbl) {
+        e.preventDefault(); ED.drag = null; svg.querySelector('#ed-keep').textContent = '';
+        if (i >= 0) removePoint(i);
+        else { const g = fromView(p, editorFit()); if (g.v > 0.02 && g.v < 0.98 && g.r > 0) addPoint(g.v); }
+        return;
+      }
+      if (i < 0) { if (state.selPoint !== -1) { state.selPoint = -1; drawEditor(); renderPoints(); } return; }
+      e.preventDefault(); svg.setPointerCapture(e.pointerId); svg.focus({ preventScroll: true });
+      const keep = svg.querySelector('#ed-keep');
+      if (e.target && e.target.classList && e.target.classList.contains('d-hit')) keep.append(e.target);
+      state.selPoint = i; ED.drag = { id: e.pointerId, pt: state.profile[i], fit: Object.assign({}, editorFit()), moved: false };
+      drawEditor();
+    });
+    svg.addEventListener('pointermove', e => {
+      const d = ED.drag; if (!d || d.id !== e.pointerId) return;
+      const g = fromView(toView(e), d.fit), pt = d.pt, i = state.profile.indexOf(pt);
+      pt.r = clamp(Math.round(g.r * 4) / 4, 6, 160);
+      if (pt.v !== 0 && pt.v !== 1) {
+        const lo = state.profile[i - 1].v + 0.02, hi = state.profile[i + 1].v - 0.02;
+        if (hi > lo) pt.v = clamp(g.v, lo, hi);
+      }
+      d.moved = true; state.preset = null; prof = null; drawEditor(); requestBuild();
+    });
+    const end = e => {
+      const d = ED.drag; if (!d || d.id !== e.pointerId) return;
+      ED.drag = null; svg.querySelector('#ed-keep').textContent = '';
+      markPreset(); drawEditor(); syncShapeFields();
+    };
+    svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+    svg.addEventListener('keydown', e => {
+      const i = state.selPoint, pt = state.profile[i]; if (!pt) return;
+      const step = e.shiftKey ? 5 : 1;
+      if (e.key === 'ArrowLeft') movePoint(i, null, pt.r - 0.5 * step);
+      else if (e.key === 'ArrowRight') movePoint(i, null, pt.r + 0.5 * step);
+      else if (e.key === 'ArrowUp') movePoint(i, pt.v + step / state.H, null);
+      else if (e.key === 'ArrowDown') movePoint(i, pt.v - step / state.H, null);
+      else if (e.key === 'Delete' || e.key === 'Backspace') removePoint(i);
+      else return;
+      e.preventDefault();
+    });
+  }
+
+  /* ----------------------------------------------------- Reiter „Bänder“ */
+
+  function selectedBand() { return state.bands.find(b => b.id === state.selBand) || null; }
+  function updateBandHeads() {
+    for (const b of state.bands) {
+      const el = document.getElementById('bh-' + b.id);
+      if (el) { el.querySelector('b').textContent = bandLabel(b); el.querySelector('span').textContent = bandSummary(b); }
+      const box = document.getElementById(b.id + '-ovl');
+      if (box && box.sync) box.sync();
+    }
+  }
+  function topLayer() { return state.bands.reduce((m, b) => Math.max(m, b.layer || 0), 0); }
+  /** Bänder, deren Fenster sich mit dem von b überschneidet (wie im Rechenkern bestimmt). */
+  function overlapsOf(b) {
+    const H = state.H, sb = b.on && Core.bandSpan(b, H);
+    if (!sb || sb.tooSmall) return [];
+    return state.bands.filter(o => {
+      if (o === b || !o.on) return false;
+      const so = Core.bandSpan(o, H);
+      return so && !so.tooSmall && so.lo < sb.hi - 0.05 && so.hi > sb.lo + 0.05;
+    });
+  }
+  // Hinweis und Ebene, sobald sich das Band mit anderen überschneidet
+  function layerBox(b) {
+    const txt = h('p', { class: 'help' });
+    const fld = field(b.id + '-layer', 'Ebene', { min: 1, max: () => Math.max(9, state.bands.length), step: 1, unit: '', get: () => b.layer || 1, set: v => { b.layer = v; changed('band'); } });
+    const box = h('div', { class: 'sub', id: b.id + '-ovl' }, txt, fld);
+    box.sync = () => {
+      const others = overlapsOf(b), key = c => String(c || '').toLowerCase();
+      box.hidden = !others.length;
+      if (!others.length) return;
+      const same = others.filter(o => key(o.color) === key(b.color)), diff = others.filter(o => key(o.color) !== key(b.color));
+      const list = a => a.map(bandLabel).join(', ');
+      const t = [];
+      if (same.length) t.push(`Überschneidet sich mit ${list(same)}: gleiche Farbe, die Flächen verschmelzen zu einem Teil.`);
+      if (diff.length) t.push(`Überschneidet sich mit ${diff.map(o => `${bandLabel(o)} (Ebene ${o.layer || 1})`).join(', ')}: wo sich verschiedene Farben decken, liegt die höhere Ebene oben.`);
+      txt.textContent = t.join(' ');
+      fld.hidden = !diff.length;
+      fld.update();
+    };
+    box.sync();
+    return box;
+  }
+  function freeSpot(height) {
+    // Mitte der größten Lücke zwischen den vorhandenen Bändern
+    const H = state.H, spans = state.bands.filter(b => b.on).map(b => { const hh = Core.bandWindowHeight(b); return [b.pos * H - hh / 2 - 1.5, b.pos * H + hh / 2 + 1.5]; }).sort((a, b) => a[0] - b[0]);
+    let best = [0, 0], prev = 2;
+    for (const sp of spans.concat([[H - 2, H]])) { if (sp[0] - prev > best[1] - best[0]) best = [prev, sp[0]]; prev = Math.max(prev, sp[1]); }
+    return { pos: clamp((best[0] + best[1]) / 2 / H, 0.03, 0.97), room: best[1] - best[0] };
+  }
+  function addBand(kind) {
+    const b = bandDefaults(kind), need = Core.bandWindowHeight(b), spot = freeSpot(need);
+    b.pos = spot.pos; b.layer = topLayer() + 1;           // neue Bänder liegen bei Überschneidung oben
+    if (b.height && spot.room > 4 && b.height > spot.room - 2) b.height = Math.max(kind === 'ring' ? 0.8 : 4, Math.floor(spot.room - 2));
+    state.bands.push(b); state.selBand = b.id; state.bandsTouched = true;
+    renderBands(); changed('band');
+    return b;
+  }
+  function removeBand(b) {
+    if (b.kind === 'image') b.images.forEach(id => { images.delete(id); Engine.call({ type: 'drop', id }).catch(() => {}); });
+    state.bands.splice(state.bands.indexOf(b), 1); state.bandsTouched = true;
+    if (state.selBand === b.id) state.selBand = state.bands.length ? state.bands[0].id : null;
+    renderBands(); changed('band');
+  }
+  async function addFiles(band, files) {
+    let bad = 0;
+    // Das erste eigene Bild ersetzt die Beispiele; weitere Bilder wechseln sich dann reihum ab
+    const samples = band.images.filter(id => (images.get(id) || {}).sample);
+    const replace = samples.length > 0 && samples.length === band.images.length;
+    for (const file of files) {
+      try { await registerImage(band, await decodeFile(file), (file.name || 'Bild').replace(/\.[^.]+$/, '').slice(0, 40), null); }
+      catch (e) { bad++; }
+    }
+    if (replace && band.images.length > samples.length) {
+      for (const id of samples) { band.images.splice(band.images.indexOf(id), 1); images.delete(id); Engine.call({ type: 'drop', id }).catch(() => {}); }
+      if (!band.images.includes(band.selImage)) band.selImage = band.images[band.images.length - 1];
+    }
+    if (bad) showStatus(bad === 1 ? 'Ein Bild konnte der Browser nicht lesen. PNG, JPG, WebP und SVG funktionieren.' : `${bad} Bilder konnte der Browser nicht lesen. PNG, JPG, WebP und SVG funktionieren.`, true);
+    renderBands(); changed('band');
+  }
+  async function addSample(band, sampleId) {
+    try {
+      const d = sampleImage(sampleId);
+      await registerImage(band, d, d.name, sampleId, 'dark');
+      if (d.tile && band.images.length === 1) { band.fit = 'fill'; band.reps = 12; band.height = Math.min(band.height, 26); }
+    } catch (e) { showStatus('Das Beispiel konnte nicht geladen werden.', true); }
+    renderBands(); changed('band');
+  }
+  async function addText(band, text, fontKey) {
+    text = text.replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!text) return;
+    try { await registerImage(band, await textImage(text, fontKey), text, null, 'dark'); }
+    catch (e) { showStatus('Der Schriftzug konnte nicht gezeichnet werden.', true); }
+    renderBands(); changed('band');
+  }
+  function removeImage(band, id) {
+    band.images.splice(band.images.indexOf(id), 1); images.delete(id);
+    Engine.call({ type: 'drop', id }).catch(() => {});
+    if (band.selImage === id) band.selImage = band.images[0] || null;
+    renderBands(); changed('band');
+  }
+
+  function renderBands() {
+    const p = $('#p-bands'); p.textContent = '';
+    const list = h('div', { class: 'group' });
+    const order = state.bands.slice().sort((a, b) => b.pos - a.pos);
+    for (const b of order) {
+      const open = b.id === state.selBand;
+      const color = h('input', { type: 'color', id: 'bc-' + b.id, value: b.color, 'aria-label': 'Farbe für ' + bandLabel(b) });
+      color.addEventListener('input', () => { b.color = color.value; paintThumbs(); changed('band'); });
+      const head = h('div', { class: 'band-head' }, color,
+        h('button', { class: 'band-title', type: 'button', id: 'bh-' + b.id, 'aria-expanded': String(open), onclick: () => { state.selBand = open ? null : b.id; renderBands(); drawEditor(); } },
+          h('b', { text: bandLabel(b) }), h('span', { text: bandSummary(b) })),
+        check('bon-' + b.id, 'an', () => b.on, v => { b.on = v; card.classList.toggle('off', !v); changed('band'); }),
+        h('button', { class: 'icon', type: 'button', title: 'Band entfernen', 'aria-label': bandLabel(b) + ' entfernen', html: ICON.trash, onclick: () => removeBand(b) }));
+      const card = h('div', { class: 'band' + (open ? ' sel' : '') + (b.on ? '' : ' off') }, head);
+      if (open) card.append(bandBody(b));
+      list.append(card);
+    }
+    if (!state.bands.length) list.append(h('p', { class: 'help', text: 'Noch kein Band. Füge unten ein Motiv oder ein Muster hinzu.' }));
+    const add = h('div', { class: 'chips' }, Object.keys(KIND).map(k => h('button', { class: 'chip', type: 'button', html: ICON.plus, onclick: () => addBand(k) }, h('span', { text: k === 'image' ? 'Bild' : KIND[k] }))));
+    p.append(list, group('Band hinzufügen', add,
+      h('p', { class: 'help', text: 'Jedes Band läuft einmal um die Vase. Bänder gleicher Farbe landen in derselben STL-Datei, jede weitere Farbe bekommt eine eigene. Bänder dürfen sich überschneiden: So lassen sich Ringe, Punkte und Motive verbinden. Bilder lassen sich auch auf die Seite ziehen oder einfügen.' })));
+    paintThumbs();
+  }
+
+  function bandBody(b) {
+    const body = h('div', { class: 'band-body' }), id = k => b.id + '-' + k;
+    const LAYOUT = ['height', 'reps', 'rows', 'dotW', 'dotH', 'gap'];        // wer das anfasst, legt die Bandverteilung selbst fest
+    const F = (key, label, o) => field(id(key), label, Object.assign({ get: () => b[key], set: v => { b[key] = v; if (LAYOUT.includes(key)) state.bandsTouched = true; changed('band'); } }, o));
+    const posField = field(id('pos'), 'Mitte auf Höhe', { min: 1, max: () => state.H - 1, step: 0.5, unit: 'mm', get: () => b.pos * state.H, set: v => { b.pos = v / state.H; state.bandsTouched = true; changed('band'); } });
+    const rotField = F('rot', 'Verdrehen', { min: 0, max: 360, step: 1, unit: '°' });
+    if (b.kind === 'image') {
+      // Bilder
+      const thumbs = h('div', { class: 'thumbs' });
+      for (const imId of b.images) {
+        const im = images.get(imId); if (!im) continue;
+        const cv = h('canvas', { width: '132', height: '132', 'data-img': imId });
+        thumbs.append(h('div', { class: 'thumb' + (imId === b.selImage ? ' sel' : '') },
+          h('button', { class: 'pick', type: 'button', style: 'background:' + state.bodyColor, 'aria-label': 'Bild ' + im.name + ' wählen', 'aria-pressed': String(imId === b.selImage), onclick: () => { b.selImage = imId; renderBands(); } }, cv),
+          h('span', { class: 'cap', text: im.name }),
+          im.sample ? h('span', { class: 'tagx', text: 'Beispiel' }) : null,
+          h('button', { class: 'rm', type: 'button', title: 'Bild entfernen', 'aria-label': 'Bild ' + im.name + ' entfernen', text: '×', onclick: () => removeImage(b, imId) })));
+      }
+      const fileIn = h('input', { type: 'file', id: id('file'), accept: 'image/*', multiple: true, title: 'Bild hochladen', 'aria-label': 'Bild hochladen' });
+      // Öffnet der Browser nach dem Antippen keine Dateiauswahl (die Seite bleibt im Vordergrund, es kommt weder
+      // eine Auswahl noch ein Abbruch), erscheint ein Hinweis mit dem Ausweg.
+      const noPicker = h('p', { class: 'help warnline', id: id('nopicker'), hidden: true, text: /Android.*Firefox/.test(navigator.userAgent)
+        ? 'Keine Dateiauswahl erschienen? Dann blockiert Firefox sie. Das passiert, wenn für Firefox die Berechtigungen Kamera, Mikrofon oder „Musik und Audio“ abgelehnt wurden. Erlaube sie in den Android-Einstellungen unter Apps → Firefox → Berechtigungen, oder kopiere das Bild und füge es in das Feld darunter ein.'
+        : 'Keine Dateiauswahl erschienen? Dann blockiert der Browser sie. Kopiere das Bild und füge es in das Feld darunter ein, oder öffne die Seite in einem anderen Browser.' });
+      let pickTimer = 0, pickSeen = true;
+      const seen = () => { pickSeen = true; clearTimeout(pickTimer); };
+      const takeFiles = () => { seen(); noPicker.hidden = true; const fs = [...fileIn.files]; fileIn.value = ''; if (fs.length) addFiles(b, fs); };
+      fileIn.addEventListener('change', takeFiles); fileIn.addEventListener('input', takeFiles);
+      fileIn.addEventListener('cancel', () => { seen(); noPicker.hidden = true; });
+      fileIn.addEventListener('click', () => {
+        pickSeen = false; clearTimeout(pickTimer);
+        window.addEventListener('blur', seen, { once: true }); document.addEventListener('visibilitychange', seen, { once: true });
+        pickTimer = setTimeout(() => { if (!pickSeen && document.visibilityState === 'visible' && document.body.contains(noPicker)) noPicker.hidden = false; }, 2500);
+      });
+      thumbs.append(h('div', { class: 'drop' }, h('span', { html: ICON.up }), h('span', { text: 'Bild hochladen' }), fileIn));
+      // Zweiter Weg ohne Dateidialog: Bild aus der Zwischenablage (Strg+V oder lange drücken → Einfügen)
+      const paste = h('div', { class: 'pastebox', id: id('paste'), contenteditable: 'true', role: 'textbox', spellcheck: 'false',
+        'aria-label': 'Bild aus der Zwischenablage einfügen', 'data-ph': window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 'Oder Bild kopieren, hier lange drücken und einfügen' : 'Oder Bild kopieren und hier einfügen (Strg+V)' });
+      paste.addEventListener('paste', e => {
+        e.preventDefault(); e.stopPropagation();
+        const cd = e.clipboardData, fs = cd ? [...cd.files].filter(f => /^image\//.test(f.type)) : [];
+        if (!fs.length && cd) for (const it of cd.items || []) { if (it.kind === 'file' && /^image\//.test(it.type)) { const f = it.getAsFile(); if (f) fs.push(f); } }
+        if (fs.length) addFiles(b, fs);
+        else showStatus('In der Zwischenablage liegt kein Bild. Im Bildprogramm oder Browser „Bild kopieren“ wählen und noch einmal einfügen.', true);
+      });
+      paste.addEventListener('input', () => {
+        // manche Tastaturen fügen das Bild als <img> ein statt ein Ereignis mit Datei zu schicken
+        const img = paste.querySelector('img'), src = img && img.src;
+        paste.textContent = '';
+        if (src && /^(data|blob):/.test(src)) fetch(src).then(r => r.blob()).then(bl => addFiles(b, [new File([bl], 'Eingefügt', { type: bl.type || 'image/png' })])).catch(() => {});
+      });
+      paste.addEventListener('drop', () => setTimeout(() => { paste.textContent = ''; }, 0));
+      body.append(h('div', { class: 'lbl', text: b.images.length > 1 ? 'Bilder wechseln sich reihum ab' : 'Bild' }), thumbs, noPicker, paste);
+      body.append(h('div', { class: 'chips' }, h('span', { class: 'lbl', text: 'Beispiele' }), Motifs.LIST.map(m => h('button', { class: 'chip', type: 'button', text: m.name, onclick: () => addSample(b, m.id) }))));
+      const txt = h('input', { type: 'text', id: id('text'), maxlength: '60', placeholder: 'Schriftzug als Motiv', 'aria-label': 'Schriftzug als Motiv' });
+      const fontSel = h('select', { id: id('font'), 'aria-label': 'Schriftart' }, Object.keys(FONTS).map(k => { const o = h('option', { value: k, text: FONTS[k].label }); o.selected = k === b.font; return o; }));
+      fontSel.addEventListener('change', () => { b.font = fontSel.value; });
+      const addTxt = () => { const v = txt.value; txt.value = ''; b.font = fontSel.value; addText(b, v, fontSel.value); };
+      txt.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addTxt(); } });
+      body.append(h('div', { class: 'textrow' }, txt, fontSel, h('button', { class: 'chip', type: 'button', html: ICON.plus, onclick: addTxt }, h('span', { text: 'Text' }))));
+      const im = images.get(b.selImage);
+      if (im) {
+        const RULE = { alpha: 'Alles, was im Bild nicht durchsichtig ist, wird Motiv.', bg: 'Motiv wird alles, was sich vom Hintergrund abhebt. Der Hintergrund wird am Bildrand abgelesen.', dark: 'Dunkle Flächen werden Motiv.', light: 'Helle Flächen werden Motiv.' };
+        const ruleText = () => (im.choice === 'auto' ? 'Erkannt: ' : '') + RULE[im.mode] + (im.mode === 'alpha' ? '' : ' Die Schwelle verschiebt die Grenze.');
+        const rule = h('p', { class: 'help', id: id('rule'), text: ruleText() });
+        const thr = field(id('thr'), 'Schwelle', { min: 2, max: 98, step: 1, unit: '%', get: () => 100 * (im.threshold == null ? im.used : im.threshold), set: v => { im.threshold = v / 100; refreshImage(im.id); } });
+        const sub = h('div', { class: 'sub' },
+          h('div', { class: 'rowline' }, h('span', { class: 'lbl', text: 'Motiv ist' }),
+            seg(id('mode'), 'Woran das Motiv erkannt wird', [['auto', 'Auto'], ['dark', 'dunkel'], ['light', 'hell'], ['alpha', 'deckend']], () => im.choice, v => { im.choice = v; im.threshold = null; refreshImage(im.id); })),
+          thr, rule);
+        imageUI = { id: im.id, sync() { rule.textContent = ruleText(); if (im.threshold == null) thr.update(); } };
+        body.append(sub);
+      } else {
+        body.append(h('p', { class: 'help', text: 'Lade ein Bild hoch oder nimm ein Beispiel. Dunkle Flächen werden zum Motiv; bei durchsichtigem Hintergrund zählt alles Deckende.' }));
+      }
+      body.append(
+        F('reps', 'Wiederholungen', { min: 1, max: 24, step: 1, unit: '×' }),
+        F('height', 'Bandhöhe', { min: 5, max: () => Math.max(6, state.H - 4), step: 0.5, unit: 'mm' }),
+        posField,
+        h('div', { class: 'rowline' }, h('span', { class: 'lbl', text: 'Einpassung' }),
+          seg(id('fit'), 'Einpassung', [['contain', 'Proportional'], ['fill', 'Füllen (nahtlos)']], () => b.fit, v => { b.fit = v; renderBands(); changed('band'); })),
+        b.fit === 'contain' ? F('size', 'Größe', { min: 20, max: 200, step: 1, unit: '%' }) : null,
+        rotField,
+        F('grow', 'Kontur verstärken', { min: -0.6, max: 1.2, step: 0.05, unit: 'mm' }),
+        field(id('smooth'), 'Glätten', { min: 0, max: 8, step: 0.5, unit: '', get: () => b.smooth, set: v => { b.smooth = v; b.images.forEach(refreshImage); } }),
+        check(id('mirror'), 'Jedes zweite Motiv spiegeln', () => b.mirrorAlt, v => { b.mirrorAlt = v; changed('band'); }),
+        check(id('invert'), 'Negativ: Band füllen, Motiv aussparen', () => b.invert, v => { b.invert = v; changed('band'); }));
+    } else if (b.kind === 'dots') {
+      body.append(
+        F('reps', 'Punkte je Reihe', { min: 3, max: 96, step: 1, unit: '×' }),
+        F('rows', 'Reihen', { min: 1, max: 5, step: 1, unit: '' }),
+        F('dotW', 'Breite', { min: 1, max: 30, step: 0.1, unit: 'mm' }),
+        F('dotH', 'Höhe', { min: 1, max: 30, step: 0.1, unit: 'mm' }),
+        F('gap', 'Reihenabstand', { min: 0.8, max: 20, step: 0.1, unit: 'mm' }),
+        posField, rotField,
+        check(id('stagger'), 'Reihen versetzen', () => b.stagger, v => { b.stagger = v; changed('band'); }));
+    } else if (b.kind === 'ring') {
+      body.append(F('height', 'Breite', { min: 0.6, max: 30, step: 0.1, unit: 'mm' }), posField);
+    } else {
+      body.append(
+        b.kind === 'meander' ? null : F('reps', 'Wiederholungen', { min: 2, max: 72, step: 1, unit: '×' }),
+        F('height', 'Bandhöhe', { min: 3, max: 80, step: 0.5, unit: 'mm' }),
+        F('line', 'Linienstärke', { min: 0.6, max: 8, step: 0.1, unit: 'mm' }),
+        posField, rotField);
+      if (b.kind === 'meander') body.append(h('p', { class: 'help', text: 'Die Anzahl der Mäander ergibt sich aus der Bandhöhe, damit die Felder quadratisch bleiben.' }));
+    }
+    body.append(layerBox(b));
+    return body;
+  }
+
+  /* ------------------------------------------------------ Reiter „Druck“ */
+
+  function renderPrint() {
+    const p = $('#p-print'); p.textContent = '';
+    const depthField = field('f-depth', 'Einlegetiefe', { min: 0.4, max: () => Math.max(0.4, +(state.wall - 0.4).toFixed(1)), step: 0.1, unit: 'mm', get: () => Math.min(state.depth, state.wall - 0.4), set: v => { state.depth = v; changed('shape'); } });
+    const quality = h('select', { id: 'f-quality', 'aria-label': 'Auflösung' }, Object.keys(QUALITY).map(k => { const o = h('option', { value: k, text: QUALITY[k].label }); o.selected = k === state.quality; return o; }));
+    quality.addEventListener('change', () => { state.quality = quality.value; requestBuild(); });
+    const mat = h('select', { id: 'f-material', 'aria-label': 'Material' }, Object.keys(MATERIALS).map(k => { const o = h('option', { value: k, text: `${k} · ${f2(MATERIALS[k])} g/cm³` }); o.selected = k === state.material; return o; }));
+    mat.addEventListener('change', () => { state.material = mat.value; renderTitleBlock(); });
+    p.append(
+      group('Wand',
+        field('f-wall', 'Wandstärke', { min: 1.2, max: 8, step: 0.1, unit: 'mm', get: () => state.wall, set: v => { state.wall = v; if (state.depth > v - 0.4) state.depth = +(v - 0.4).toFixed(1); depthField.update(); changed('shape'); } }),
+        field('f-floor', 'Bodenstärke', { min: 0.6, max: 10, step: 0.1, unit: 'mm', get: () => state.floor, set: v => { state.floor = v; changed('shape'); } }),
+        h('p', { class: 'help', text: 'Die Wand ist überall mindestens so dick, senkrecht zur Oberfläche gemessen. An schrägen Stellen fällt sie waagrecht entsprechend breiter aus.' })),
+      group('Motiv',
+        depthField,
+        field('f-raise', 'Überstand', { min: 0, max: 2, step: 0.1, unit: 'mm', get: () => state.raise, set: v => { state.raise = v; changed('shape'); } }),
+        field('f-minarea', 'Kleinteile entfernen', { min: 0, max: 6, step: 0.1, unit: 'mm²', get: () => state.minArea, set: v => { state.minArea = v; requestBuild(); } }),
+        h('p', { class: 'help', html: '<b>Bündig eingelegt</b> (Überstand 0) entspricht dem Mehrfarbdruck. 0,8 mm Tiefe sind zwei Wandlinien einer 0,4-mm-Düse und decken auch dunkel auf hell. <b>Mit Überstand</b> steht das Motiv als Relief vor – für den einfarbigen Druck beiden Teilen dasselbe Filament geben.' })),
+      group('Netz',
+        h('div', { class: 'rowline' }, h('label', { class: 'lbl', for: 'f-quality', text: 'Auflösung' }), quality),
+        h('p', { class: 'help', text: 'Die Zahl ist die kleinste Kantenlänge am Motiv. „Normal“ passt zur 0,4-mm-Düse.' })),
+      group('Material',
+        h('div', { class: 'rowline' }, h('label', { class: 'lbl', for: 'f-material', text: 'Dichte für die Masse' }), mat)));
+  }
+
+  /* ----------------------------------------------------- Reiter „Export“ */
+
+  // Speichern: in der Claude-Ansicht über deren Schnittstelle (nur ZIP), als eigenständige Seite direkt
+  const hasClaude = !!(window.claude && typeof window.claude.use === 'function');
+  const framed = (function () { try { return window.top !== window.self; } catch (e) { return true; } })();
+  let downloads = null, downloadsAsked = false;
+  async function getDownloads() {
+    if (hasClaude && !downloadsAsked) { try { downloads = await window.claude.use('downloads'); } catch (e) { downloads = null; } downloadsAsked = true; }
+    return downloads;
+  }
+  function slug(s) { return s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
+  function fileList() {
+    if (!model) return [];
+    return model.parts.map((p, i) => ({ part: p, name: `vase-${i + 1}-${slug(p.name) || 'teil'}.stl`, tris: p.indices.length / 3, bytes: 84 + 50 * p.indices.length / 3 }));
+  }
+  function renderExport() {
+    const p = $('#p-export'); p.textContent = '';
+    const btn = h('button', { class: 'btn primary', id: 'dl-zip', type: 'button', html: ICON.down, onclick: exportZip }, h('span', { text: 'Alle STL-Dateien als ZIP' }));
+    p.append(
+      group('Dateien', h('ul', { class: 'files', id: 'files' }), h('p', { class: 'sum', id: 'files-sum' }), h('div', { class: 'rowline' }, btn), h('p', { class: 'status', id: 'status', role: 'status' })),
+      group('Im Slicer',
+        h('ol', { class: 'steps' },
+          h('li', { text: 'ZIP entpacken und alle STL-Dateien gemeinsam in den Slicer ziehen.' }),
+          h('li', { text: 'Die Rückfrage, ob die Dateien als ein Objekt mit mehreren Teilen geladen werden sollen, mit Ja beantworten. So bleiben die Teile exakt ineinander.' }),
+          h('li', { text: 'In der Objektliste jedem Teil sein Filament zuweisen.' })),
+        h('p', { class: 'help', text: 'So funktioniert es in Bambu Studio, OrcaSlicer und PrusaSlicer. Maße in Millimetern, die Vase steht auf z = 0. Die Dateien sind geschlossene Volumenkörper; Füllung und Wandlinien bestimmt der Slicer.' })));
+    // Verweise der selbst gehosteten Fassung (Quelltext, Spenden, Impressum); in der Claude-Ansicht leer
+    const L = window.VASE_LINKS || {}, items = [];
+    for (const [key, label] of [['spenden', 'Spenden'], ['quelltext', 'Quelltext auf GitHub'], ['beispiele', 'Beispiele'], ['impressum', 'Impressum']]) {
+      const url = typeof L[key] === 'string' ? L[key].trim() : '';
+      if (/^(https?:\/\/|mailto:|\.{0,2}\/)/i.test(url)) items.push(h('a', { class: 'chip', href: url, target: '_blank', rel: 'noopener', text: label }));
+    }
+    if (items.length) p.append(group('Über das Projekt',
+      h('p', { class: 'help', text: 'Der Generator ist kostenlos und rechnet vollständig in deinem Browser. Wenn er dir Arbeit abnimmt, freue ich mich über eine kleine Spende.' }),
+      h('div', { class: 'chips', id: 'links' }, ...items)));
+    renderFiles();
+  }
+  function renderFiles() {
+    const ul = $('#files'); if (!ul) return;
+    ul.textContent = '';
+    for (const f of fileList()) {
+      const li = h('li', null, h('span', { class: 'dot', style: 'background:' + f.part.color }),
+        h('span', { class: 'fn', text: f.name }),
+        h('span', { class: 'meta', text: `${f0(f.tris)} △ · ${f.bytes > 1e6 ? f1(f.bytes / 1e6) + ' MB' : f0(f.bytes / 1e3) + ' kB'}` }));
+      if (!framed) li.append(h('button', { class: 'chip one', type: 'button', text: 'Einzeln speichern', onclick: () => saveBlob(new Blob([Core.toSTL(f.part, f.part.name)], { type: 'model/stl' }), f.name) }));
+      ul.append(li);
+    }
+    const sum = $('#files-sum');
+    if (sum && model) sum.textContent = `Zusammen ${f0(model.stats.triangles)} Dreiecke bei ${f0(model.stats.segments)} Segmenten am Umfang.`;
+  }
+  function showStatus(text, isError) {
+    const el = $('#status');
+    if (el) { el.textContent = text || ''; el.classList.toggle('err', !!isError); }
+    if (isError && text) flashNote(text);
+  }
+  function readme(files) {
+    const s = model.stats, L = [];
+    L.push('Motivvase', '=========', '');
+    L.push(`Maße: Durchmesser ${f1(s.dMax)} mm, Höhe ${f1(s.H)} mm`, `Wand ${f1(s.wall)} mm, Boden ${f1(s.floor)} mm, Einlegetiefe ${f1(s.depth)} mm` + (s.raise > 0 ? `, Überstand ${f1(s.raise)} mm` : ''), '');
+    L.push('Dateien (je Farbe eine):');
+    for (const f of files) L.push(`  ${f.name}  –  ${f.part.name}, Vorschaufarbe ${f.part.color}, ${f0(f.tris)} Dreiecke`);
+    L.push('', 'Im Slicer (Bambu Studio, OrcaSlicer, PrusaSlicer):', '  1. Alle STL-Dateien gemeinsam in den Slicer ziehen.',
+      '  2. Die Rückfrage, ob sie als ein Objekt mit mehreren Teilen geladen werden sollen, mit Ja beantworten.',
+      '  3. In der Objektliste jedem Teil sein Filament zuweisen.', '',
+      'Einheit Millimeter, die Vase steht auf z = 0. Alle Teile sind geschlossene Volumenkörper und passen exakt ineinander.');
+    return L.join('\r\n') + '\r\n';
+  }
+  function saveBlob(blob, filename) {
+    const url = URL.createObjectURL(blob), a = h('a', { href: url, download: filename });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+  let exporting = false;
+  async function exportZip() {
+    if (exporting || !model) return;
+    exporting = true;
+    document.querySelectorAll('#dl-zip, #dl-top').forEach(b => { b.disabled = true; });
+    try {
+      // erst fertig rechnen lassen, damit der Export dem Stand der Regler entspricht
+      while (building || pending) await new Promise(r => setTimeout(r, 60));
+      showStatus('Dateien werden gepackt …');
+      const files = fileList(), entries = files.map(f => ({ name: f.name, data: new Uint8Array(Core.toSTL(f.part, f.part.name)) }));
+      entries.push({ name: 'LIESMICH.txt', data: new TextEncoder().encode(readme(files)) });
+      const blob = new Blob(await Core.makeZip(entries), { type: 'application/zip' });
+      const size = blob.size > 1e6 ? f1(blob.size / 1e6) + ' MB' : f0(blob.size / 1e3) + ' kB';
+      const api = await getDownloads();
+      if (api) {
+        await api.save({ filename: 'motivvase.zip', data: blob });
+        showStatus(`motivvase.zip gespeichert (${size}, ${files.length} STL-Dateien).`);
+      } else if (!framed) {
+        saveBlob(blob, 'motivvase.zip');
+        showStatus(`motivvase.zip erzeugt (${size}, ${files.length} STL-Dateien).`);
+      } else {
+        showStatus('Diese Ansicht erlaubt kein Speichern von Dateien.', true);
+      }
+    } catch (e) {
+      const code = e && e.code;
+      if (code === 'declined') showStatus('Speichern abgebrochen.');
+      else if (code === 'rate_limited') showStatus('Es ist noch ein Speichern-Dialog offen. Kurz warten und erneut versuchen.', true);
+      else if (code === 'too_large') showStatus('Die Datei ist zu groß für dieses Ziel. Wähle unter „Druck“ die Auflösung „Entwurf“.', true);
+      else if (code === 'rejected_extension' || code === 'extension_not_enabled') showStatus('ZIP-Dateien lassen sich in dieser Ansicht gerade nicht speichern.', true);
+      else if (code === 'bad_request' || code === 'transform_error' || !code) showStatus('Speichern hat nicht geklappt' + (e && e.message ? ': ' + e.message : '.'), true);
+      else showStatus('Diese Ansicht erlaubt kein Speichern von Dateien.', true);
+    } finally {
+      exporting = false;
+      document.querySelectorAll('#dl-zip, #dl-top').forEach(b => { b.disabled = false; });
+    }
+  }
+
+  /* --------------------------------------------- Schriftfeld und Hinweise */
+
+  function renderTitleBlock() {
+    if (!model) return;
+    const s = model.stats, P = currentProfile(), set = (id, html) => { const el = $(id); if (el) el.innerHTML = html; };
+    set('#tb-size', `⌀${f0(s.dMax)} × ${f0(s.H)} <small>mm</small>`);
+    set('#tb-top', `⌀${f0(2 * P.Rin(s.H))} <small>mm innen</small>`);
+    set('#tb-wall', `${f1(s.wall)} / ${f1(s.floor)} <small>mm</small>`);
+    set('#tb-cap', s.capacity >= 1000 ? `${f2(s.capacity / 1000)} <small>l</small>` : `${f0(s.capacity)} <small>ml</small>`);
+    $('#tb-mat').textContent = state.material;
+    set('#tb-mass', `${f0(s.volume * MATERIALS[state.material])} <small>g massiv</small>`);
+    const ov = $('#tb-over'); ov.innerHTML = `${f0(s.overhangDeg)}° <small>bei ${f0(s.zAtOverhang)} mm</small>`; ov.classList.toggle('warn', s.overhangDeg > 55);
+  }
+  let flash = null, flashTimer = 0, booting = true;        // beim Start fehlen die Beispielbilder noch kurz
+  function flashNote(text) { flash = text; renderNotes(); clearTimeout(flashTimer); flashTimer = setTimeout(() => { flash = null; renderNotes(); }, 7000); }
+  function renderNotes() {
+    const box = $('#notes'), notes = [];
+    if (flash) notes.push(flash);
+    if (model) {
+      const s = model.stats;
+      if (s.overhangDeg > 55) notes.push(`Überhang bis ${f0(s.overhangDeg)}° auf ${f0(s.zAtOverhang)} mm Höhe. Das braucht Stützen oder eine flachere Kontur.`);
+      for (const w of model.warnings) {
+        const b = state.bands[w.band]; if (!b) continue;
+        const name = bandLabel(b);
+        if (w.code === 'band_dropped') notes.push(`${name} ist zu schmal und wird weggelassen.`);
+        else if (w.code === 'band_empty' && !booting) notes.push(b.kind === 'image' && !b.images.length ? `${name}: noch kein Bild gewählt.` : `${name} ergibt keine druckbare Fläche. Schwelle, Größe oder Linienstärke prüfen.`);
+      }
+    }
+    box.textContent = '';
+    notes.slice(0, 2).forEach(t => box.append(h('p', { class: 'note', text: t })));
+    if (notes.length > 2) box.append(h('p', { class: 'note', text: notes.length === 3 ? 'Ein weiterer Hinweis.' : `${notes.length - 2} weitere Hinweise.` }));
+  }
+
+  /* ---------------------------------------------------------------- Start */
+
+  function setTab(t) {
+    state.tab = t;
+    document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+    for (const k of ['form', 'bands', 'print', 'export']) $('#p-' + k).hidden = k !== t;
+    if (t === 'form') drawEditor();
+    if (t === 'bands') paintThumbs();
+    const panels = $('#panels'); if (panels) panels.scrollTop = 0;
+  }
+  function targetImageBand() {
+    let b = selectedBand();
+    if (!b || b.kind !== 'image') b = state.bands.find(x => x.kind === 'image');
+    if (!b) b = addBand('image');
+    state.selBand = b.id;
+    return b;
+  }
+  function serialize() {
+    const s = JSON.parse(JSON.stringify(state));
+    s.bands.forEach((b, i) => { if (b.kind === 'image') { b.samples = state.bands[i].images.map(id => (images.get(id) || {}).sample).filter(Boolean); b.images = []; b.selImage = null; } });
+    return s;
+  }
+  async function start(saved) {
+    const canvas = $('#gl');
+    try { view = createView(canvas); } catch (e) { view = null; }
+    if (!view) { canvas.hidden = true; $('#stage').append(h('p', { class: 'nogl', text: 'Die 3D-Vorschau braucht WebGL 2. Die Zeichnung im Reiter „Form“ und der Export funktionieren trotzdem.' })); }
+
+    let sampleSets = null;
+    const restored = !!(saved && saved.profile && saved.bands);
+    if (restored) {
+      try {
+        sampleSets = saved.bands.map(b => b.samples || []);
+        Object.assign(state, saved, { selPoint: -1 });
+        state.bands.forEach(b => { delete b.samples; uid = Math.max(uid, parseInt(String(b.id).slice(1), 10) || 0); });
+      } catch (e) { sampleSets = null; }
+    }
+    if (!sampleSets) {
+      setPreset(PRESETS[0]);
+      const top = Object.assign(bandDefaults('dots'), { color: '#59b9e6', pos: 0.835, reps: 26, rows: 1, dotW: 7.4, dotH: 6 });
+      const motif = Object.assign(bandDefaults('image'), { color: '#1b2f8a', pos: 0.44, height: 46, reps: 4 });
+      const low = Object.assign(bandDefaults('dots'), { color: '#f06a2b', pos: 0.105, reps: 24, rows: 2, dotW: 4.4, dotH: 5.4, gap: 2.6 });
+      state.bands = [top, motif, low]; state.selBand = motif.id;
+      state.bands.forEach((b, i) => { b.layer = i + 1; });
+      state.starter = { t: top.id, m: motif.id, l: low.id }; state.bandsTouched = false;
+      sampleSets = [[], ['bluete', 'fisch'], []];
+    }
+
+    state.bands.forEach((b, i) => { if (!(b.layer >= 1)) b.layer = i + 1; });   // ältere Stände kennen keine Ebenen
+    document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
+    $('#dl-top').addEventListener('click', () => { setTab('export'); exportZip(); });
+    const spinBtn = $('#btn-spin'), reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const setSpin = on => { spinBtn.setAttribute('aria-pressed', String(on)); if (view) view.setSpin(on); };
+    spinBtn.addEventListener('click', () => setSpin(spinBtn.getAttribute('aria-pressed') !== 'true'));
+    $('#btn-home').addEventListener('click', () => { if (view) view.home(); });
+    if (view) view.onTouch(() => { $('#hint').style.opacity = '0'; if (spinBtn.getAttribute('aria-pressed') === 'true') setSpin(false); });
+
+    renderForm(); renderBands(); renderPrint(); renderExport(); setTab(state.tab || 'bands');
+    requestBuild();                                            // sofort die leere Vase zeigen …
+    for (let i = 0; i < state.bands.length; i++) {             // … dann die Beispielmotive nachladen
+      const b = state.bands[i];
+      if (b.kind !== 'image') continue;
+      for (const sid of sampleSets[i] || []) { try { const d = sampleImage(sid); await registerImage(b, d, d.name, sid, 'dark'); } catch (e) { /* Beispiel fehlt */ } }
+    }
+    booting = false;
+    renderBands(); changed('band');
+    if (!reduce && !restored) setSpin(true);
+
+    // Bilder per Ziehen oder Einfügen
+    const app = $('#app');
+    let depthDrag = 0;
+    app.addEventListener('dragenter', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { depthDrag++; app.classList.add('dragover'); } });
+    app.addEventListener('dragleave', () => { depthDrag = Math.max(0, depthDrag - 1); if (!depthDrag) app.classList.remove('dragover'); });
+    app.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+    app.addEventListener('drop', e => {
+      depthDrag = 0; app.classList.remove('dragover');
+      const fs = e.dataTransfer ? [...e.dataTransfer.files].filter(f => /^image\//.test(f.type)) : [];
+      if (!fs.length) return;
+      e.preventDefault(); setTab('bands'); addFiles(targetImageBand(), fs);
+    });
+    document.addEventListener('paste', e => {
+      const fs = e.clipboardData ? [...e.clipboardData.files].filter(f => /^image\//.test(f.type)) : [];
+      if (!fs.length) return;
+      e.preventDefault(); setTab('bands'); addFiles(targetImageBand(), fs);
+    });
+    document.addEventListener('engine-restart', async () => {
+      // Der Hintergrund-Rechner ist ausgefallen: Beispielbilder neu anlegen, hochgeladene müssen erneut gewählt werden
+      for (const b of state.bands) {
+        if (b.kind !== 'image') continue;
+        const keep = b.images.map(id => images.get(id)).filter(im => im && im.sample);
+        b.images.forEach(id => images.delete(id)); b.images = []; b.selImage = null;
+        for (const im of keep) { const d = sampleImage(im.sample); await registerImage(b, d, d.name, im.sample, 'dark'); }
+      }
+      renderBands(); changed('band');
+    });
+    getDownloads();
+    try { if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(serialize); } catch (e) { /* nur in der Claude-Ansicht */ }
+    window.__vase = { state, images, get model() { return model; }, get busy() { return building || pending || imageWork > 0; }, exportZip, Engine };
+  }
+
+  const hot = window.claude && window.claude.hot;
+  if (hot && hot.ready) hot.ready(start); else start(hot && hot.data ? hot.data : null);
+})();
+
+</script>
+
+</body>
+</html>
