@@ -2,7 +2,7 @@
 
 Erzeugt Vasen für den Mehrfarb-3D-Druck: Bild hochladen, als umlaufendes Motiv auf die Vase legen, je Farbe eine STL-Datei herunterladen.
 
-*Generates vases for multi-colour 3D printing: upload an image, wrap it around the vase as a repeating motif, download one STL per colour. The interface is in German.*
+*Generates vases for multi-colour 3D printing: upload an image, wrap it around the vase as a repeating motif, download one STL per colour. The interface is available in English and German; the source comments are in German.*
 
 **Im Browser öffnen:** https://faeslich8.github.io/motivvasen-generator/
 
@@ -14,6 +14,7 @@ Erzeugt Vasen für den Mehrfarb-3D-Druck: Bild hochladen, als umlaufendes Motiv 
 - Bänder dürfen sich überschneiden: gleiche Farben verschmelzen zu einem Teil, bei verschiedenen Farben liegt die höhere Ebene oben
 - Motive bündig eingelegt oder als Relief
 - Körper und Einlagen sind geschlossene Volumenkörper, die exakt ineinander passen
+- Oberfläche auf Deutsch und Englisch: richtet sich nach dem Browser, Umschalter oben rechts, fest wählbar mit `?lang=de` oder `?lang=en`
 - Export als ZIP mit einer STL-Datei je Farbe, für Bambu Studio, OrcaSlicer und PrusaSlicer
 
 Alles wird im Browser berechnet. Hochgeladene Bilder verlassen das Gerät nicht, und die Seite lädt nichts von fremden Servern nach.
@@ -44,6 +45,7 @@ Das Ergebnis liegt danach in `dist/github/index.html`. Einträge in `window.VASE
 | --- | --- |
 | `src/core.js` | Geometrie: Profil, Bildaufbereitung, Vernetzung, STL- und ZIP-Ausgabe |
 | `src/motifs.js` | Mitgelieferte Beispielmotive |
+| `src/i18n.js` | Englische Übersetzung und Sprachwahl |
 | `src/app.js` | Oberfläche, 3D-Vorschau, Profileditor, Export |
 | `src/page.html` | Seitengerüst und Gestaltung |
 

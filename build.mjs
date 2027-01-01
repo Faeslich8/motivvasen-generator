@@ -1,9 +1,9 @@
 // Setzt die Quelltexte zu einer einzigen HTML-Datei zusammen.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 const read = f => readFileSync(new URL('./src/' + f, import.meta.url), 'utf8');
-const page = read('page.html'), core = read('core.js'), motifs = read('motifs.js'), app = read('app.js');
-for (const [n, s] of [['core', core], ['motifs', motifs], ['app', app]]) if (/<\/script/i.test(s)) throw new Error(n + ' enthält </script');
-const scripts = `<script id="core-src">\n${core}\n</script>\n<script>\n${motifs}\n</script>\n<script>\n${app}\n</script>`;
+const page = read('page.html'), core = read('core.js'), motifs = read('motifs.js'), i18n = read('i18n.js'), app = read('app.js');
+for (const [n, s] of [['core', core], ['motifs', motifs], ['i18n', i18n], ['app', app]]) if (/<\/script/i.test(s)) throw new Error(n + ' enthält </script');
+const scripts = `<script id="core-src">\n${core}\n</script>\n<script>\n${motifs}\n</script>\n<script>\n${i18n}\n</script>\n<script>\n${app}\n</script>`;
 const fragment = page.replace('<!--SCRIPTS-->', () => scripts);
 mkdirSync(new URL('./dist/', import.meta.url), { recursive: true });
 writeFileSync(new URL('./dist/motivvasen-generator.html', import.meta.url), fragment);

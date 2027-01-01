@@ -47,6 +47,7 @@
   .btn.primary:hover { filter: brightness(1.12); }
   .btn[disabled] { opacity: 0.5; cursor: default; filter: none; }
   .btn .short { display: none; }
+  .btn.lang { padding: 0 0.7rem; letter-spacing: 0.06em; }
   @media (max-width: 880px) { .btn .short { display: inline; } }
   .btn svg, .tool svg, .chip svg { width: 1.05rem; height: 1.05rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -217,6 +218,8 @@
     .bar { flex-wrap: nowrap; align-items: center; justify-content: space-between; }
     .bar h1 { font-size: 1.25rem; min-width: 0; }
     .bar .tag { display: none; }
+    .bar h1 { flex: 1; }
+    .bar { gap: 8px; }
     .btn .long { display: none; }
     .panels { overflow: visible; }
     .hint { display: none; }
@@ -224,6 +227,7 @@
     .textrow { grid-template-columns: minmax(0, 1fr) auto; }
     .textrow input[type="text"] { grid-column: 1 / -1; }
   }
+  @media (max-width: 420px) { .bar h1 { font-size: 1.05rem; } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
@@ -231,6 +235,7 @@
   <header class="bar">
     <h1>Motivvasen-Generator</h1>
     <p class="tag">Bild hochladen, Vase formen, je Farbe eine STL-Datei für den Mehrfarbdruck.</p>
+    <button class="btn lang" id="btn-lang" type="button">EN</button>
     <button class="btn primary" id="dl-top" type="button">
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10M5.5 9 10 13.5 14.5 9M4 16.5h12"/></svg>
       <span class="long">STL herunterladen</span><span class="short">STL</span>

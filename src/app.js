@@ -4,8 +4,11 @@
   const Core = window.VaseCore, Motifs = window.VaseMotifs;
   const $ = (s, el) => (el || document).querySelector(s);
   const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
-  const nf = d => new Intl.NumberFormat('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
-  const F0 = nf(0), F1 = nf(1), F2 = nf(2);
+  const Lang = window.VaseText, _t = Lang.t;
+  const nf = d => new Intl.NumberFormat(Lang.lang === 'en' ? 'en-US' : 'de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+  let F0, F1, F2;
+  const setFormats = () => { F0 = nf(0); F1 = nf(1); F2 = nf(2); };
+  setFormats();
   const f0 = v => F0.format(v), f1 = v => F1.format(v), f2 = v => F2.format(v);
 
   function h(tag, attrs) {
@@ -92,17 +95,18 @@
       for (const k of ['t', 'm', 'l']) { const b = state.bands.find(x => x.id === state.starter[k]); if (b) Object.assign(b, p[k]); }
     }
   }
+  const imgName = im => im.sample ? _t(im.name) : im.name;      // eigene Dateinamen bleiben, wie sie sind
   function bandLabel(b) {
     const same = state.bands.filter(x => x.kind === b.kind);
-    return KIND[b.kind] + (same.length > 1 ? ' ' + (same.indexOf(b) + 1) : '');
+    return _t(KIND[b.kind]) + (same.length > 1 ? ' ' + (same.indexOf(b) + 1) : '');
   }
   function bandSummary(b) {
     const z = f0(b.pos * state.H) + ' mm';
-    if (b.kind === 'image') return `${b.images.length || 'kein'} Bild${b.images.length === 1 ? '' : 'er'} · ${b.reps}× · ${f0(b.height)} mm hoch · Mitte ${z}`;
-    if (b.kind === 'dots') return `${b.reps * b.rows} Stück · ${f1(b.dotW)} × ${f1(b.dotH)} mm · Mitte ${z}`;
-    if (b.kind === 'ring') return `${f1(b.height)} mm breit · Mitte ${z}`;
-    if (b.kind === 'meander') return `${f0(b.height)} mm hoch · Linie ${f1(b.line)} mm · Mitte ${z}`;
-    return `${b.reps}× · ${f0(b.height)} mm hoch · Mitte ${z}`;
+    if (b.kind === 'image') return _t('{0} · {1}× · {2} mm hoch · Mitte {3}', !b.images.length ? _t('kein Bild') : b.images.length === 1 ? _t('1 Bild') : _t('{0} Bilder', b.images.length), b.reps, f0(b.height), z);
+    if (b.kind === 'dots') return _t('{0} Stück · {1} × {2} mm · Mitte {3}', b.reps * b.rows, f1(b.dotW), f1(b.dotH), z);
+    if (b.kind === 'ring') return _t('{0} mm breit · Mitte {1}', f1(b.height), z);
+    if (b.kind === 'meander') return _t('{0} mm hoch · Linie {1} mm · Mitte {2}', f0(b.height), f1(b.line), z);
+    return _t('{0}× · {1} mm hoch · Mitte {2}', b.reps, f0(b.height), z);
   }
 
   /* -------------------------------------------- Rechenkern (Worker mit Rückfall) */
@@ -489,7 +493,7 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
         if (res) applyModel(res);
       } catch (e) {
         console.error(e);
-        showStatus('Die Geometrie konnte nicht berechnet werden: ' + e.message, true);
+        showStatus(_t('Die Geometrie konnte nicht berechnet werden: ') + e.message, true);
       }
       clearTimeout(busyTimer); $('#busy').hidden = true;
     }
@@ -497,7 +501,7 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
   }
   function applyModel(res) {
     model = res;
-    model.parts[0].color = state.bodyColor;
+    model.parts[0].color = state.bodyColor; model.parts[0].name = _t('Körper');
     if (view) {
       const key = res.stats.H.toFixed(1) + '/' + res.stats.dMax.toFixed(1);
       if (key !== lastFit) { lastFit = key; view.fit(res.stats.H, res.stats.dMax / 2); }
@@ -565,22 +569,22 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
   function renderForm() {
     const p = $('#p-form'); p.textContent = '';
     const presets = h('div', { class: 'chips', id: 'presets' }, PRESETS.map(pr => h('button', {
-      class: 'chip', type: 'button', text: pr.name, 'aria-pressed': String(state.preset === pr.id),
+      class: 'chip', type: 'button', text: _t(pr.name), 'aria-pressed': String(state.preset === pr.id),
       onclick: () => { setPreset(pr); renderForm(); renderBands(); changed('shape'); },
     })));
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('class', 'drawing'); svg.setAttribute('id', 'editor'); svg.setAttribute('viewBox', '0 0 360 300');
     svg.setAttribute('tabindex', '0'); svg.setAttribute('role', 'application');
-    svg.setAttribute('aria-label', 'Halbschnitt der Vase. Stützpunkte ziehen; mit den Pfeiltasten wird der gewählte Punkt verschoben.');
+    svg.setAttribute('aria-label', _t('Halbschnitt der Vase. Stützpunkte ziehen; mit den Pfeiltasten wird der gewählte Punkt verschoben.'));
     // ed-dyn wird bei jeder Änderung neu gezeichnet; in ed-keep parkt der gerade gezogene Griff, damit die Berührung nicht abreißt
     for (const gid of ['ed-dyn', 'ed-keep']) { const g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.setAttribute('id', gid); svg.append(g); }
     bindEditor(svg);
-    const fH = field('f-height', 'Höhe', { min: 30, max: 320, step: 1, unit: 'mm', get: () => state.H, set: v => { state.H = v; state.preset = null; markPreset(); changed('shape'); } });
-    const fD = field('f-dia', 'Durchmesser', { min: 24, max: 280, step: 1, unit: 'mm', get: () => 2 * maxR(), set: v => {
+    const fH = field('f-height', _t('Höhe'), { min: 30, max: 320, step: 1, unit: 'mm', get: () => state.H, set: v => { state.H = v; state.preset = null; markPreset(); changed('shape'); } });
+    const fD = field('f-dia', _t('Durchmesser'), { min: 24, max: 280, step: 1, unit: 'mm', get: () => 2 * maxR(), set: v => {
       const k = v / (2 * maxR()); state.profile.forEach(q => { q.r = Math.max(6, q.r * k); }); state.preset = null; markPreset(); changed('shape');
     } });
     shapeFields = [fH, fD];
-    const color = h('input', { type: 'color', id: 'f-bodycolor', value: state.bodyColor, 'aria-label': 'Farbe des Körpers' });
+    const color = h('input', { type: 'color', id: 'f-bodycolor', value: state.bodyColor, 'aria-label': _t('Farbe des Körpers') });
     color.addEventListener('input', () => {
       state.bodyColor = color.value;
       if (model) { model.parts[0].color = color.value; if (view) view.recolor(); renderFiles(); }
@@ -588,13 +592,13 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
       drawEditor();
     });
     p.append(
-      group('Grundform', presets),
-      group('Halbschnitt', svg,
-        h('p', { class: 'help', text: 'Punkte ziehen formt die Kontur. Doppelklick auf die Kontur setzt einen Punkt, Doppelklick auf einen Punkt löscht ihn.' }),
+      group(_t('Grundform'), presets),
+      group(_t('Halbschnitt'), svg,
+        h('p', { class: 'help', text: _t('Punkte ziehen formt die Kontur. Doppelklick auf die Kontur setzt einen Punkt, Doppelklick auf einen Punkt löscht ihn.') }),
         fH, fD),
-      group('Stützpunkte', h('div', { id: 'points' }),
-        h('div', { class: 'chips' }, h('button', { class: 'chip', type: 'button', id: 'pt-add', html: ICON.plus, onclick: addPointInGap }, h('span', { text: 'Punkt hinzufügen' })))),
-      group('Körper', h('div', { class: 'rowline' }, color, h('label', { for: 'f-bodycolor', class: 'help', text: 'Farbe in der Vorschau. Das Filament weist du im Slicer zu.' })))
+      group(_t('Stützpunkte'), h('div', { id: 'points' }),
+        h('div', { class: 'chips' }, h('button', { class: 'chip', type: 'button', id: 'pt-add', html: ICON.plus, onclick: addPointInGap }, h('span', { text: _t('Punkt hinzufügen') })))),
+      group(_t('Körper'), h('div', { class: 'rowline' }, color, h('label', { for: 'f-bodycolor', class: 'help', text: _t('Farbe in der Vorschau. Das Filament weist du im Slicer zu.') })))
     );
     drawEditor(); renderPoints();
   }
@@ -605,15 +609,15 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
     const order = state.profile.map((q, i) => i).sort((a, b) => state.profile[b].v - state.profile[a].v);
     const rows = order.map(i => {
       const q = state.profile[i], end = q.v === 0 || q.v === 1, last = state.profile.length <= 2;
-      const zIn = h('input', { type: 'number', id: 'pt-z-' + i, step: '1', min: '0', max: String(state.H), 'aria-label': 'Höhe des Stützpunkts', value: (q.v * state.H).toFixed(0) });
+      const zIn = h('input', { type: 'number', id: 'pt-z-' + i, step: '1', min: '0', max: String(state.H), 'aria-label': _t('Höhe des Stützpunkts'), value: (q.v * state.H).toFixed(0) });
       zIn.disabled = end;
       zIn.addEventListener('change', () => { const v = parseFloat(zIn.value); if (isFinite(v)) movePoint(i, clamp(v / state.H, 0, 1), null); else renderPoints(); });
-      const dIn = h('input', { type: 'number', id: 'pt-d-' + i, step: '0.5', min: '12', max: '320', 'aria-label': 'Durchmesser am Stützpunkt', value: (2 * q.r).toFixed(1) });
+      const dIn = h('input', { type: 'number', id: 'pt-d-' + i, step: '0.5', min: '12', max: '320', 'aria-label': _t('Durchmesser am Stützpunkt'), value: (2 * q.r).toFixed(1) });
       dIn.addEventListener('change', () => { const v = parseFloat(dIn.value); if (isFinite(v)) movePoint(i, null, v / 2); else renderPoints(); });
-      const del = h('button', { class: 'x', type: 'button', title: 'Punkt löschen', 'aria-label': 'Punkt löschen', text: '×', onclick: () => removePoint(i) });
+      const del = h('button', { class: 'x', type: 'button', title: _t('Punkt löschen'), 'aria-label': _t('Punkt löschen'), text: '×', onclick: () => removePoint(i) });
       del.disabled = end || last;
       const tr = h('tr', { class: i === state.selPoint ? 'sel' : null },
-        h('td', { text: q.v === 1 ? 'Rand' : q.v === 0 ? 'Fuß' : '' }),
+        h('td', { text: q.v === 1 ? _t('Rand') : q.v === 0 ? _t('Fuß') : '' }),
         h('td', null, h('span', { class: 'num' }, zIn, h('span', { text: 'mm' }))),
         h('td', null, h('span', { class: 'num' }, dIn, h('span', { text: 'mm' }))),
         h('td', null, del));
@@ -621,7 +625,7 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
       return tr;
     });
     box.textContent = '';
-    box.append(h('table', { class: 'pts' }, h('thead', null, h('tr', null, h('th'), h('th', { text: 'Höhe' }), h('th', { text: 'Ø außen' }), h('th'))), h('tbody', null, rows)));
+    box.append(h('table', { class: 'pts' }, h('thead', null, h('tr', null, h('th'), h('th', { text: _t('Höhe') }), h('th', { text: _t('Ø außen') }), h('th'))), h('tbody', null, rows)));
   }
   function sortProfile() {
     const sel = state.profile[state.selPoint];
@@ -805,7 +809,7 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
   // Hinweis und Ebene, sobald sich das Band mit anderen überschneidet
   function layerBox(b) {
     const txt = h('p', { class: 'help' });
-    const fld = field(b.id + '-layer', 'Ebene', { min: 1, max: () => Math.max(9, state.bands.length), step: 1, unit: '', get: () => b.layer || 1, set: v => { b.layer = v; changed('band'); } });
+    const fld = field(b.id + '-layer', _t('Ebene'), { min: 1, max: () => Math.max(9, state.bands.length), step: 1, unit: '', get: () => b.layer || 1, set: v => { b.layer = v; changed('band'); } });
     const box = h('div', { class: 'sub', id: b.id + '-ovl' }, txt, fld);
     box.sync = () => {
       const others = overlapsOf(b), key = c => String(c || '').toLowerCase();
@@ -814,8 +818,8 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
       const same = others.filter(o => key(o.color) === key(b.color)), diff = others.filter(o => key(o.color) !== key(b.color));
       const list = a => a.map(bandLabel).join(', ');
       const t = [];
-      if (same.length) t.push(`Überschneidet sich mit ${list(same)}: gleiche Farbe, die Flächen verschmelzen zu einem Teil.`);
-      if (diff.length) t.push(`Überschneidet sich mit ${diff.map(o => `${bandLabel(o)} (Ebene ${o.layer || 1})`).join(', ')}: wo sich verschiedene Farben decken, liegt die höhere Ebene oben.`);
+      if (same.length) t.push(_t('Überschneidet sich mit {0}: gleiche Farbe, die Flächen verschmelzen zu einem Teil.', list(same)));
+      if (diff.length) t.push(_t('Überschneidet sich mit {0}: wo sich verschiedene Farben decken, liegt die höhere Ebene oben.', diff.map(o => _t('{0} (Ebene {1})', bandLabel(o), o.layer || 1)).join(', ')));
       txt.textContent = t.join(' ');
       fld.hidden = !diff.length;
       fld.update();
@@ -850,14 +854,14 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
     const samples = band.images.filter(id => (images.get(id) || {}).sample);
     const replace = samples.length > 0 && samples.length === band.images.length;
     for (const file of files) {
-      try { await registerImage(band, await decodeFile(file), (file.name || 'Bild').replace(/\.[^.]+$/, '').slice(0, 40), null); }
+      try { await registerImage(band, await decodeFile(file), (file.name || _t('Bild')).replace(/\.[^.]+$/, '').slice(0, 40), null); }
       catch (e) { bad++; }
     }
     if (replace && band.images.length > samples.length) {
       for (const id of samples) { band.images.splice(band.images.indexOf(id), 1); images.delete(id); Engine.call({ type: 'drop', id }).catch(() => {}); }
       if (!band.images.includes(band.selImage)) band.selImage = band.images[band.images.length - 1];
     }
-    if (bad) showStatus(bad === 1 ? 'Ein Bild konnte der Browser nicht lesen. PNG, JPG, WebP und SVG funktionieren.' : `${bad} Bilder konnte der Browser nicht lesen. PNG, JPG, WebP und SVG funktionieren.`, true);
+    if (bad) showStatus(bad === 1 ? _t('Ein Bild konnte der Browser nicht lesen. PNG, JPG, WebP und SVG funktionieren.') : _t('{0} Bilder konnte der Browser nicht lesen. PNG, JPG, WebP und SVG funktionieren.', bad), true);
     renderBands(); changed('band');
   }
   async function addSample(band, sampleId) {
@@ -865,14 +869,14 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
       const d = sampleImage(sampleId);
       await registerImage(band, d, d.name, sampleId, 'dark');
       if (d.tile && band.images.length === 1) { band.fit = 'fill'; band.reps = 12; band.height = Math.min(band.height, 26); }
-    } catch (e) { showStatus('Das Beispiel konnte nicht geladen werden.', true); }
+    } catch (e) { showStatus(_t('Das Beispiel konnte nicht geladen werden.'), true); }
     renderBands(); changed('band');
   }
   async function addText(band, text, fontKey) {
     text = text.replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!text) return;
     try { await registerImage(band, await textImage(text, fontKey), text, null, 'dark'); }
-    catch (e) { showStatus('Der Schriftzug konnte nicht gezeichnet werden.', true); }
+    catch (e) { showStatus(_t('Der Schriftzug konnte nicht gezeichnet werden.'), true); }
     renderBands(); changed('band');
   }
   function removeImage(band, id) {
@@ -888,21 +892,21 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
     const order = state.bands.slice().sort((a, b) => b.pos - a.pos);
     for (const b of order) {
       const open = b.id === state.selBand;
-      const color = h('input', { type: 'color', id: 'bc-' + b.id, value: b.color, 'aria-label': 'Farbe für ' + bandLabel(b) });
+      const color = h('input', { type: 'color', id: 'bc-' + b.id, value: b.color, 'aria-label': _t('Farbe für {0}', bandLabel(b)) });
       color.addEventListener('input', () => { b.color = color.value; paintThumbs(); changed('band'); });
       const head = h('div', { class: 'band-head' }, color,
         h('button', { class: 'band-title', type: 'button', id: 'bh-' + b.id, 'aria-expanded': String(open), onclick: () => { state.selBand = open ? null : b.id; renderBands(); drawEditor(); } },
           h('b', { text: bandLabel(b) }), h('span', { text: bandSummary(b) })),
-        check('bon-' + b.id, 'an', () => b.on, v => { b.on = v; card.classList.toggle('off', !v); changed('band'); }),
-        h('button', { class: 'icon', type: 'button', title: 'Band entfernen', 'aria-label': bandLabel(b) + ' entfernen', html: ICON.trash, onclick: () => removeBand(b) }));
+        check('bon-' + b.id, _t('an'), () => b.on, v => { b.on = v; card.classList.toggle('off', !v); changed('band'); }),
+        h('button', { class: 'icon', type: 'button', title: _t('Band entfernen'), 'aria-label': _t('{0} entfernen', bandLabel(b)), html: ICON.trash, onclick: () => removeBand(b) }));
       const card = h('div', { class: 'band' + (open ? ' sel' : '') + (b.on ? '' : ' off') }, head);
       if (open) card.append(bandBody(b));
       list.append(card);
     }
-    if (!state.bands.length) list.append(h('p', { class: 'help', text: 'Noch kein Band. Füge unten ein Motiv oder ein Muster hinzu.' }));
-    const add = h('div', { class: 'chips' }, Object.keys(KIND).map(k => h('button', { class: 'chip', type: 'button', html: ICON.plus, onclick: () => addBand(k) }, h('span', { text: k === 'image' ? 'Bild' : KIND[k] }))));
-    p.append(list, group('Band hinzufügen', add,
-      h('p', { class: 'help', text: 'Jedes Band läuft einmal um die Vase. Bänder gleicher Farbe landen in derselben STL-Datei, jede weitere Farbe bekommt eine eigene. Bänder dürfen sich überschneiden: So lassen sich Ringe, Punkte und Motive verbinden. Bilder lassen sich auch auf die Seite ziehen oder einfügen.' })));
+    if (!state.bands.length) list.append(h('p', { class: 'help', text: _t('Noch kein Band. Füge unten ein Motiv oder ein Muster hinzu.') }));
+    const add = h('div', { class: 'chips' }, Object.keys(KIND).map(k => h('button', { class: 'chip', type: 'button', html: ICON.plus, onclick: () => addBand(k) }, h('span', { text: k === 'image' ? _t('Bild') : _t(KIND[k]) }))));
+    p.append(list, group(_t('Band hinzufügen'), add,
+      h('p', { class: 'help', text: _t('Jedes Band läuft einmal um die Vase. Bänder gleicher Farbe landen in derselben STL-Datei, jede weitere Farbe bekommt eine eigene. Bänder dürfen sich überschneiden: So lassen sich Ringe, Punkte und Motive verbinden. Bilder lassen sich auch auf die Seite ziehen oder einfügen.') })));
     paintThumbs();
   }
 
@@ -910,8 +914,8 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
     const body = h('div', { class: 'band-body' }), id = k => b.id + '-' + k;
     const LAYOUT = ['height', 'reps', 'rows', 'dotW', 'dotH', 'gap'];        // wer das anfasst, legt die Bandverteilung selbst fest
     const F = (key, label, o) => field(id(key), label, Object.assign({ get: () => b[key], set: v => { b[key] = v; if (LAYOUT.includes(key)) state.bandsTouched = true; changed('band'); } }, o));
-    const posField = field(id('pos'), 'Mitte auf Höhe', { min: 1, max: () => state.H - 1, step: 0.5, unit: 'mm', get: () => b.pos * state.H, set: v => { b.pos = v / state.H; state.bandsTouched = true; changed('band'); } });
-    const rotField = F('rot', 'Verdrehen', { min: 0, max: 360, step: 1, unit: '°' });
+    const posField = field(id('pos'), _t('Mitte auf Höhe'), { min: 1, max: () => state.H - 1, step: 0.5, unit: 'mm', get: () => b.pos * state.H, set: v => { b.pos = v / state.H; state.bandsTouched = true; changed('band'); } });
+    const rotField = F('rot', _t('Verdrehen'), { min: 0, max: 360, step: 1, unit: '°' });
     if (b.kind === 'image') {
       // Bilder
       const thumbs = h('div', { class: 'thumbs' });
@@ -919,17 +923,17 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
         const im = images.get(imId); if (!im) continue;
         const cv = h('canvas', { width: '132', height: '132', 'data-img': imId });
         thumbs.append(h('div', { class: 'thumb' + (imId === b.selImage ? ' sel' : '') },
-          h('button', { class: 'pick', type: 'button', style: 'background:' + state.bodyColor, 'aria-label': 'Bild ' + im.name + ' wählen', 'aria-pressed': String(imId === b.selImage), onclick: () => { b.selImage = imId; renderBands(); } }, cv),
-          h('span', { class: 'cap', text: im.name }),
-          im.sample ? h('span', { class: 'tagx', text: 'Beispiel' }) : null,
-          h('button', { class: 'rm', type: 'button', title: 'Bild entfernen', 'aria-label': 'Bild ' + im.name + ' entfernen', text: '×', onclick: () => removeImage(b, imId) })));
+          h('button', { class: 'pick', type: 'button', style: 'background:' + state.bodyColor, 'aria-label': _t('Bild {0} wählen', imgName(im)), 'aria-pressed': String(imId === b.selImage), onclick: () => { b.selImage = imId; renderBands(); } }, cv),
+          h('span', { class: 'cap', text: imgName(im) }),
+          im.sample ? h('span', { class: 'tagx', text: _t('Beispiel') }) : null,
+          h('button', { class: 'rm', type: 'button', title: _t('Bild entfernen'), 'aria-label': _t('Bild {0} entfernen', imgName(im)), text: '×', onclick: () => removeImage(b, imId) })));
       }
-      const fileIn = h('input', { type: 'file', id: id('file'), accept: 'image/*', multiple: true, title: 'Bild hochladen', 'aria-label': 'Bild hochladen' });
+      const fileIn = h('input', { type: 'file', id: id('file'), accept: 'image/*', multiple: true, title: _t('Bild hochladen'), 'aria-label': _t('Bild hochladen') });
       // Öffnet der Browser nach dem Antippen keine Dateiauswahl (die Seite bleibt im Vordergrund, es kommt weder
       // eine Auswahl noch ein Abbruch), erscheint ein Hinweis mit dem Ausweg.
       const noPicker = h('p', { class: 'help warnline', id: id('nopicker'), hidden: true, text: /Android.*Firefox/.test(navigator.userAgent)
-        ? 'Keine Dateiauswahl erschienen? Dann blockiert Firefox sie. Das passiert, wenn für Firefox die Berechtigungen Kamera, Mikrofon oder „Musik und Audio“ abgelehnt wurden. Erlaube sie in den Android-Einstellungen unter Apps → Firefox → Berechtigungen, oder kopiere das Bild und füge es in das Feld darunter ein.'
-        : 'Keine Dateiauswahl erschienen? Dann blockiert der Browser sie. Kopiere das Bild und füge es in das Feld darunter ein, oder öffne die Seite in einem anderen Browser.' });
+        ? _t('Keine Dateiauswahl erschienen? Dann blockiert Firefox sie. Das passiert, wenn für Firefox die Berechtigungen Kamera, Mikrofon oder „Musik und Audio“ abgelehnt wurden. Erlaube sie in den Android-Einstellungen unter Apps → Firefox → Berechtigungen, oder kopiere das Bild und füge es in das Feld darunter ein.')
+        : _t('Keine Dateiauswahl erschienen? Dann blockiert der Browser sie. Kopiere das Bild und füge es in das Feld darunter ein, oder öffne die Seite in einem anderen Browser.') });
       let pickTimer = 0, pickSeen = true;
       const seen = () => { pickSeen = true; clearTimeout(pickTimer); };
       const takeFiles = () => { seen(); noPicker.hidden = true; const fs = [...fileIn.files]; fileIn.value = ''; if (fs.length) addFiles(b, fs); };
@@ -940,77 +944,77 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
         window.addEventListener('blur', seen, { once: true }); document.addEventListener('visibilitychange', seen, { once: true });
         pickTimer = setTimeout(() => { if (!pickSeen && document.visibilityState === 'visible' && document.body.contains(noPicker)) noPicker.hidden = false; }, 2500);
       });
-      thumbs.append(h('div', { class: 'drop' }, h('span', { html: ICON.up }), h('span', { text: 'Bild hochladen' }), fileIn));
+      thumbs.append(h('div', { class: 'drop' }, h('span', { html: ICON.up }), h('span', { text: _t('Bild hochladen') }), fileIn));
       // Zweiter Weg ohne Dateidialog: Bild aus der Zwischenablage (Strg+V oder lange drücken → Einfügen)
       const paste = h('div', { class: 'pastebox', id: id('paste'), contenteditable: 'true', role: 'textbox', spellcheck: 'false',
-        'aria-label': 'Bild aus der Zwischenablage einfügen', 'data-ph': window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 'Oder Bild kopieren, hier lange drücken und einfügen' : 'Oder Bild kopieren und hier einfügen (Strg+V)' });
+        'aria-label': _t('Bild aus der Zwischenablage einfügen'), 'data-ph': window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? _t('Oder Bild kopieren, hier lange drücken und einfügen') : _t('Oder Bild kopieren und hier einfügen (Strg+V)') });
       paste.addEventListener('paste', e => {
         e.preventDefault(); e.stopPropagation();
         const cd = e.clipboardData, fs = cd ? [...cd.files].filter(f => /^image\//.test(f.type)) : [];
         if (!fs.length && cd) for (const it of cd.items || []) { if (it.kind === 'file' && /^image\//.test(it.type)) { const f = it.getAsFile(); if (f) fs.push(f); } }
         if (fs.length) addFiles(b, fs);
-        else showStatus('In der Zwischenablage liegt kein Bild. Im Bildprogramm oder Browser „Bild kopieren“ wählen und noch einmal einfügen.', true);
+        else showStatus(_t('In der Zwischenablage liegt kein Bild. Im Bildprogramm oder Browser „Bild kopieren“ wählen und noch einmal einfügen.'), true);
       });
       paste.addEventListener('input', () => {
         // manche Tastaturen fügen das Bild als <img> ein statt ein Ereignis mit Datei zu schicken
         const img = paste.querySelector('img'), src = img && img.src;
         paste.textContent = '';
-        if (src && /^(data|blob):/.test(src)) fetch(src).then(r => r.blob()).then(bl => addFiles(b, [new File([bl], 'Eingefügt', { type: bl.type || 'image/png' })])).catch(() => {});
+        if (src && /^(data|blob):/.test(src)) fetch(src).then(r => r.blob()).then(bl => addFiles(b, [new File([bl], _t('Eingefügt'), { type: bl.type || 'image/png' })])).catch(() => {});
       });
       paste.addEventListener('drop', () => setTimeout(() => { paste.textContent = ''; }, 0));
-      body.append(h('div', { class: 'lbl', text: b.images.length > 1 ? 'Bilder wechseln sich reihum ab' : 'Bild' }), thumbs, noPicker, paste);
-      body.append(h('div', { class: 'chips' }, h('span', { class: 'lbl', text: 'Beispiele' }), Motifs.LIST.map(m => h('button', { class: 'chip', type: 'button', text: m.name, onclick: () => addSample(b, m.id) }))));
-      const txt = h('input', { type: 'text', id: id('text'), maxlength: '60', placeholder: 'Schriftzug als Motiv', 'aria-label': 'Schriftzug als Motiv' });
-      const fontSel = h('select', { id: id('font'), 'aria-label': 'Schriftart' }, Object.keys(FONTS).map(k => { const o = h('option', { value: k, text: FONTS[k].label }); o.selected = k === b.font; return o; }));
+      body.append(h('div', { class: 'lbl', text: b.images.length > 1 ? _t('Bilder wechseln sich reihum ab') : _t('Bild') }), thumbs, noPicker, paste);
+      body.append(h('div', { class: 'chips' }, h('span', { class: 'lbl', text: _t('Beispiele') }), Motifs.LIST.map(m => h('button', { class: 'chip', type: 'button', text: _t(m.name), onclick: () => addSample(b, m.id) }))));
+      const txt = h('input', { type: 'text', id: id('text'), maxlength: '60', placeholder: _t('Schriftzug als Motiv'), 'aria-label': _t('Schriftzug als Motiv') });
+      const fontSel = h('select', { id: id('font'), 'aria-label': _t('Schriftart') }, Object.keys(FONTS).map(k => { const o = h('option', { value: k, text: _t(FONTS[k].label) }); o.selected = k === b.font; return o; }));
       fontSel.addEventListener('change', () => { b.font = fontSel.value; });
       const addTxt = () => { const v = txt.value; txt.value = ''; b.font = fontSel.value; addText(b, v, fontSel.value); };
       txt.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addTxt(); } });
-      body.append(h('div', { class: 'textrow' }, txt, fontSel, h('button', { class: 'chip', type: 'button', html: ICON.plus, onclick: addTxt }, h('span', { text: 'Text' }))));
+      body.append(h('div', { class: 'textrow' }, txt, fontSel, h('button', { class: 'chip', type: 'button', html: ICON.plus, onclick: addTxt }, h('span', { text: _t('Text') }))));
       const im = images.get(b.selImage);
       if (im) {
-        const RULE = { alpha: 'Alles, was im Bild nicht durchsichtig ist, wird Motiv.', bg: 'Motiv wird alles, was sich vom Hintergrund abhebt. Der Hintergrund wird am Bildrand abgelesen.', dark: 'Dunkle Flächen werden Motiv.', light: 'Helle Flächen werden Motiv.' };
-        const ruleText = () => (im.choice === 'auto' ? 'Erkannt: ' : '') + RULE[im.mode] + (im.mode === 'alpha' ? '' : ' Die Schwelle verschiebt die Grenze.');
+        const RULE = { alpha: _t('Alles, was im Bild nicht durchsichtig ist, wird Motiv.'), bg: _t('Motiv wird alles, was sich vom Hintergrund abhebt. Der Hintergrund wird am Bildrand abgelesen.'), dark: _t('Dunkle Flächen werden Motiv.'), light: _t('Helle Flächen werden Motiv.') };
+        const ruleText = () => (im.choice === 'auto' ? _t('Erkannt: ') : '') + RULE[im.mode] + (im.mode === 'alpha' ? '' : _t(' Die Schwelle verschiebt die Grenze.'));
         const rule = h('p', { class: 'help', id: id('rule'), text: ruleText() });
-        const thr = field(id('thr'), 'Schwelle', { min: 2, max: 98, step: 1, unit: '%', get: () => 100 * (im.threshold == null ? im.used : im.threshold), set: v => { im.threshold = v / 100; refreshImage(im.id); } });
+        const thr = field(id('thr'), _t('Schwelle'), { min: 2, max: 98, step: 1, unit: '%', get: () => 100 * (im.threshold == null ? im.used : im.threshold), set: v => { im.threshold = v / 100; refreshImage(im.id); } });
         const sub = h('div', { class: 'sub' },
-          h('div', { class: 'rowline' }, h('span', { class: 'lbl', text: 'Motiv ist' }),
-            seg(id('mode'), 'Woran das Motiv erkannt wird', [['auto', 'Auto'], ['dark', 'dunkel'], ['light', 'hell'], ['alpha', 'deckend']], () => im.choice, v => { im.choice = v; im.threshold = null; refreshImage(im.id); })),
+          h('div', { class: 'rowline' }, h('span', { class: 'lbl', text: _t('Motiv ist') }),
+            seg(id('mode'), _t('Woran das Motiv erkannt wird'), [['auto', _t('Auto')], ['dark', _t('dunkel')], ['light', _t('hell')], ['alpha', _t('deckend')]], () => im.choice, v => { im.choice = v; im.threshold = null; refreshImage(im.id); })),
           thr, rule);
         imageUI = { id: im.id, sync() { rule.textContent = ruleText(); if (im.threshold == null) thr.update(); } };
         body.append(sub);
       } else {
-        body.append(h('p', { class: 'help', text: 'Lade ein Bild hoch oder nimm ein Beispiel. Dunkle Flächen werden zum Motiv; bei durchsichtigem Hintergrund zählt alles Deckende.' }));
+        body.append(h('p', { class: 'help', text: _t('Lade ein Bild hoch oder nimm ein Beispiel. Dunkle Flächen werden zum Motiv; bei durchsichtigem Hintergrund zählt alles Deckende.') }));
       }
       body.append(
-        F('reps', 'Wiederholungen', { min: 1, max: 24, step: 1, unit: '×' }),
-        F('height', 'Bandhöhe', { min: 5, max: () => Math.max(6, state.H - 4), step: 0.5, unit: 'mm' }),
+        F('reps', _t('Wiederholungen'), { min: 1, max: 24, step: 1, unit: '×' }),
+        F('height', _t('Bandhöhe'), { min: 5, max: () => Math.max(6, state.H - 4), step: 0.5, unit: 'mm' }),
         posField,
-        h('div', { class: 'rowline' }, h('span', { class: 'lbl', text: 'Einpassung' }),
-          seg(id('fit'), 'Einpassung', [['contain', 'Proportional'], ['fill', 'Füllen (nahtlos)']], () => b.fit, v => { b.fit = v; renderBands(); changed('band'); })),
-        b.fit === 'contain' ? F('size', 'Größe', { min: 20, max: 200, step: 1, unit: '%' }) : null,
+        h('div', { class: 'rowline' }, h('span', { class: 'lbl', text: _t('Einpassung') }),
+          seg(id('fit'), _t('Einpassung'), [['contain', _t('Proportional')], ['fill', _t('Füllen (nahtlos)')]], () => b.fit, v => { b.fit = v; renderBands(); changed('band'); })),
+        ...(b.fit === 'contain' ? [F('size', _t('Größe'), { min: 20, max: 200, step: 1, unit: '%' })] : []),
         rotField,
-        F('grow', 'Kontur verstärken', { min: -0.6, max: 1.2, step: 0.05, unit: 'mm' }),
-        field(id('smooth'), 'Glätten', { min: 0, max: 8, step: 0.5, unit: '', get: () => b.smooth, set: v => { b.smooth = v; b.images.forEach(refreshImage); } }),
-        check(id('mirror'), 'Jedes zweite Motiv spiegeln', () => b.mirrorAlt, v => { b.mirrorAlt = v; changed('band'); }),
-        check(id('invert'), 'Negativ: Band füllen, Motiv aussparen', () => b.invert, v => { b.invert = v; changed('band'); }));
+        F('grow', _t('Kontur verstärken'), { min: -0.6, max: 1.2, step: 0.05, unit: 'mm' }),
+        field(id('smooth'), _t('Glätten'), { min: 0, max: 8, step: 0.5, unit: '', get: () => b.smooth, set: v => { b.smooth = v; b.images.forEach(refreshImage); } }),
+        check(id('mirror'), _t('Jedes zweite Motiv spiegeln'), () => b.mirrorAlt, v => { b.mirrorAlt = v; changed('band'); }),
+        check(id('invert'), _t('Negativ: Band füllen, Motiv aussparen'), () => b.invert, v => { b.invert = v; changed('band'); }));
     } else if (b.kind === 'dots') {
       body.append(
-        F('reps', 'Punkte je Reihe', { min: 3, max: 96, step: 1, unit: '×' }),
-        F('rows', 'Reihen', { min: 1, max: 5, step: 1, unit: '' }),
-        F('dotW', 'Breite', { min: 1, max: 30, step: 0.1, unit: 'mm' }),
-        F('dotH', 'Höhe', { min: 1, max: 30, step: 0.1, unit: 'mm' }),
-        F('gap', 'Reihenabstand', { min: 0.8, max: 20, step: 0.1, unit: 'mm' }),
+        F('reps', _t('Punkte je Reihe'), { min: 3, max: 96, step: 1, unit: '×' }),
+        F('rows', _t('Reihen'), { min: 1, max: 5, step: 1, unit: '' }),
+        F('dotW', _t('Breite'), { min: 1, max: 30, step: 0.1, unit: 'mm' }),
+        F('dotH', _t('Höhe'), { min: 1, max: 30, step: 0.1, unit: 'mm' }),
+        F('gap', _t('Reihenabstand'), { min: 0.8, max: 20, step: 0.1, unit: 'mm' }),
         posField, rotField,
-        check(id('stagger'), 'Reihen versetzen', () => b.stagger, v => { b.stagger = v; changed('band'); }));
+        check(id('stagger'), _t('Reihen versetzen'), () => b.stagger, v => { b.stagger = v; changed('band'); }));
     } else if (b.kind === 'ring') {
-      body.append(F('height', 'Breite', { min: 0.6, max: 30, step: 0.1, unit: 'mm' }), posField);
+      body.append(F('height', _t('Breite'), { min: 0.6, max: 30, step: 0.1, unit: 'mm' }), posField);
     } else {
       body.append(
-        b.kind === 'meander' ? null : F('reps', 'Wiederholungen', { min: 2, max: 72, step: 1, unit: '×' }),
-        F('height', 'Bandhöhe', { min: 3, max: 80, step: 0.5, unit: 'mm' }),
-        F('line', 'Linienstärke', { min: 0.6, max: 8, step: 0.1, unit: 'mm' }),
+        ...(b.kind === 'meander' ? [] : [F('reps', _t('Wiederholungen'), { min: 2, max: 72, step: 1, unit: '×' })]),
+        F('height', _t('Bandhöhe'), { min: 3, max: 80, step: 0.5, unit: 'mm' }),
+        F('line', _t('Linienstärke'), { min: 0.6, max: 8, step: 0.1, unit: 'mm' }),
         posField, rotField);
-      if (b.kind === 'meander') body.append(h('p', { class: 'help', text: 'Die Anzahl der Mäander ergibt sich aus der Bandhöhe, damit die Felder quadratisch bleiben.' }));
+      if (b.kind === 'meander') body.append(h('p', { class: 'help', text: _t('Die Anzahl der Mäander ergibt sich aus der Bandhöhe, damit die Felder quadratisch bleiben.') }));
     }
     body.append(layerBox(b));
     return body;
@@ -1020,26 +1024,26 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
 
   function renderPrint() {
     const p = $('#p-print'); p.textContent = '';
-    const depthField = field('f-depth', 'Einlegetiefe', { min: 0.4, max: () => Math.max(0.4, +(state.wall - 0.4).toFixed(1)), step: 0.1, unit: 'mm', get: () => Math.min(state.depth, state.wall - 0.4), set: v => { state.depth = v; changed('shape'); } });
-    const quality = h('select', { id: 'f-quality', 'aria-label': 'Auflösung' }, Object.keys(QUALITY).map(k => { const o = h('option', { value: k, text: QUALITY[k].label }); o.selected = k === state.quality; return o; }));
+    const depthField = field('f-depth', _t('Einlegetiefe'), { min: 0.4, max: () => Math.max(0.4, +(state.wall - 0.4).toFixed(1)), step: 0.1, unit: 'mm', get: () => Math.min(state.depth, state.wall - 0.4), set: v => { state.depth = v; changed('shape'); } });
+    const quality = h('select', { id: 'f-quality', 'aria-label': _t('Auflösung') }, Object.keys(QUALITY).map(k => { const o = h('option', { value: k, text: _t(QUALITY[k].label) }); o.selected = k === state.quality; return o; }));
     quality.addEventListener('change', () => { state.quality = quality.value; requestBuild(); });
-    const mat = h('select', { id: 'f-material', 'aria-label': 'Material' }, Object.keys(MATERIALS).map(k => { const o = h('option', { value: k, text: `${k} · ${f2(MATERIALS[k])} g/cm³` }); o.selected = k === state.material; return o; }));
+    const mat = h('select', { id: 'f-material', 'aria-label': _t('Material') }, Object.keys(MATERIALS).map(k => { const o = h('option', { value: k, text: `${k} · ${f2(MATERIALS[k])} g/cm³` }); o.selected = k === state.material; return o; }));
     mat.addEventListener('change', () => { state.material = mat.value; renderTitleBlock(); });
     p.append(
-      group('Wand',
-        field('f-wall', 'Wandstärke', { min: 1.2, max: 8, step: 0.1, unit: 'mm', get: () => state.wall, set: v => { state.wall = v; if (state.depth > v - 0.4) state.depth = +(v - 0.4).toFixed(1); depthField.update(); changed('shape'); } }),
-        field('f-floor', 'Bodenstärke', { min: 0.6, max: 10, step: 0.1, unit: 'mm', get: () => state.floor, set: v => { state.floor = v; changed('shape'); } }),
-        h('p', { class: 'help', text: 'Die Wand ist überall mindestens so dick, senkrecht zur Oberfläche gemessen. An schrägen Stellen fällt sie waagrecht entsprechend breiter aus.' })),
-      group('Motiv',
+      group(_t('Wand'),
+        field('f-wall', _t('Wandstärke'), { min: 1.2, max: 8, step: 0.1, unit: 'mm', get: () => state.wall, set: v => { state.wall = v; if (state.depth > v - 0.4) state.depth = +(v - 0.4).toFixed(1); depthField.update(); changed('shape'); } }),
+        field('f-floor', _t('Bodenstärke'), { min: 0.6, max: 10, step: 0.1, unit: 'mm', get: () => state.floor, set: v => { state.floor = v; changed('shape'); } }),
+        h('p', { class: 'help', text: _t('Die Wand ist überall mindestens so dick, senkrecht zur Oberfläche gemessen. An schrägen Stellen fällt sie waagrecht entsprechend breiter aus.') })),
+      group(_t('Motiv'),
         depthField,
-        field('f-raise', 'Überstand', { min: 0, max: 2, step: 0.1, unit: 'mm', get: () => state.raise, set: v => { state.raise = v; changed('shape'); } }),
-        field('f-minarea', 'Kleinteile entfernen', { min: 0, max: 6, step: 0.1, unit: 'mm²', get: () => state.minArea, set: v => { state.minArea = v; requestBuild(); } }),
-        h('p', { class: 'help', html: '<b>Bündig eingelegt</b> (Überstand 0) entspricht dem Mehrfarbdruck. 0,8 mm Tiefe sind zwei Wandlinien einer 0,4-mm-Düse und decken auch dunkel auf hell. <b>Mit Überstand</b> steht das Motiv als Relief vor – für den einfarbigen Druck beiden Teilen dasselbe Filament geben.' })),
-      group('Netz',
-        h('div', { class: 'rowline' }, h('label', { class: 'lbl', for: 'f-quality', text: 'Auflösung' }), quality),
-        h('p', { class: 'help', text: 'Die Zahl ist die kleinste Kantenlänge am Motiv. „Normal“ passt zur 0,4-mm-Düse.' })),
-      group('Material',
-        h('div', { class: 'rowline' }, h('label', { class: 'lbl', for: 'f-material', text: 'Dichte für die Masse' }), mat)));
+        field('f-raise', _t('Überstand'), { min: 0, max: 2, step: 0.1, unit: 'mm', get: () => state.raise, set: v => { state.raise = v; changed('shape'); } }),
+        field('f-minarea', _t('Kleinteile entfernen'), { min: 0, max: 6, step: 0.1, unit: 'mm²', get: () => state.minArea, set: v => { state.minArea = v; requestBuild(); } }),
+        h('p', { class: 'help', html: _t('<b>Bündig eingelegt</b> (Überstand 0) entspricht dem Mehrfarbdruck. 0,8 mm Tiefe sind zwei Wandlinien einer 0,4-mm-Düse und decken auch dunkel auf hell. <b>Mit Überstand</b> steht das Motiv als Relief vor – für den einfarbigen Druck beiden Teilen dasselbe Filament geben.') })),
+      group(_t('Netz'),
+        h('div', { class: 'rowline' }, h('label', { class: 'lbl', for: 'f-quality', text: _t('Auflösung') }), quality),
+        h('p', { class: 'help', text: _t('Die Zahl ist die kleinste Kantenlänge am Motiv. „Normal“ passt zur 0,4-mm-Düse.') })),
+      group(_t('Material'),
+        h('div', { class: 'rowline' }, h('label', { class: 'lbl', for: 'f-material', text: _t('Dichte für die Masse') }), mat)));
   }
 
   /* ----------------------------------------------------- Reiter „Export“ */
@@ -1055,27 +1059,27 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
   function slug(s) { return s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
   function fileList() {
     if (!model) return [];
-    return model.parts.map((p, i) => ({ part: p, name: `vase-${i + 1}-${slug(p.name) || 'teil'}.stl`, tris: p.indices.length / 3, bytes: 84 + 50 * p.indices.length / 3 }));
+    return model.parts.map((p, i) => ({ part: p, name: `vase-${i + 1}-${slug(p.name) || _t('teil')}.stl`, tris: p.indices.length / 3, bytes: 84 + 50 * p.indices.length / 3 }));
   }
   function renderExport() {
     const p = $('#p-export'); p.textContent = '';
-    const btn = h('button', { class: 'btn primary', id: 'dl-zip', type: 'button', html: ICON.down, onclick: exportZip }, h('span', { text: 'Alle STL-Dateien als ZIP' }));
+    const btn = h('button', { class: 'btn primary', id: 'dl-zip', type: 'button', html: ICON.down, onclick: exportZip }, h('span', { text: _t('Alle STL-Dateien als ZIP') }));
     p.append(
-      group('Dateien', h('ul', { class: 'files', id: 'files' }), h('p', { class: 'sum', id: 'files-sum' }), h('div', { class: 'rowline' }, btn), h('p', { class: 'status', id: 'status', role: 'status' })),
-      group('Im Slicer',
+      group(_t('Dateien'), h('ul', { class: 'files', id: 'files' }), h('p', { class: 'sum', id: 'files-sum' }), h('div', { class: 'rowline' }, btn), h('p', { class: 'status', id: 'status', role: 'status' })),
+      group(_t('Im Slicer'),
         h('ol', { class: 'steps' },
-          h('li', { text: 'ZIP entpacken und alle STL-Dateien gemeinsam in den Slicer ziehen.' }),
-          h('li', { text: 'Die Rückfrage, ob die Dateien als ein Objekt mit mehreren Teilen geladen werden sollen, mit Ja beantworten. So bleiben die Teile exakt ineinander.' }),
-          h('li', { text: 'In der Objektliste jedem Teil sein Filament zuweisen.' })),
-        h('p', { class: 'help', text: 'So funktioniert es in Bambu Studio, OrcaSlicer und PrusaSlicer. Maße in Millimetern, die Vase steht auf z = 0. Die Dateien sind geschlossene Volumenkörper; Füllung und Wandlinien bestimmt der Slicer.' })));
+          h('li', { text: _t('ZIP entpacken und alle STL-Dateien gemeinsam in den Slicer ziehen.') }),
+          h('li', { text: _t('Die Rückfrage, ob die Dateien als ein Objekt mit mehreren Teilen geladen werden sollen, mit Ja beantworten. So bleiben die Teile exakt ineinander.') }),
+          h('li', { text: _t('In der Objektliste jedem Teil sein Filament zuweisen.') })),
+        h('p', { class: 'help', text: _t('So funktioniert es in Bambu Studio, OrcaSlicer und PrusaSlicer. Maße in Millimetern, die Vase steht auf z = 0. Die Dateien sind geschlossene Volumenkörper; Füllung und Wandlinien bestimmt der Slicer.') })));
     // Verweise der selbst gehosteten Fassung (Quelltext, Spenden, Impressum); in der Claude-Ansicht leer
     const L = window.VASE_LINKS || {}, items = [];
-    for (const [key, label] of [['spenden', 'Spenden'], ['quelltext', 'Quelltext auf GitHub'], ['beispiele', 'Beispiele'], ['impressum', 'Impressum']]) {
+    for (const [key, label] of [['spenden', _t('Spenden')], ['quelltext', _t('Quelltext auf GitHub')], ['beispiele', _t('Beispiele')], ['impressum', _t('Impressum')]]) {
       const url = typeof L[key] === 'string' ? L[key].trim() : '';
       if (/^(https?:\/\/|mailto:|\.{0,2}\/)/i.test(url)) items.push(h('a', { class: 'chip', href: url, target: '_blank', rel: 'noopener', text: label }));
     }
-    if (items.length) p.append(group('Über das Projekt',
-      h('p', { class: 'help', text: 'Der Generator ist kostenlos und rechnet vollständig in deinem Browser. Wenn er dir Arbeit abnimmt, freue ich mich über eine kleine Spende.' }),
+    if (items.length) p.append(group(_t('Über das Projekt'),
+      h('p', { class: 'help', text: _t('Der Generator ist kostenlos und rechnet vollständig in deinem Browser. Wenn er dir Arbeit abnimmt, freue ich mich über eine kleine Spende.') }),
       h('div', { class: 'chips', id: 'links' }, ...items)));
     renderFiles();
   }
@@ -1086,11 +1090,11 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
       const li = h('li', null, h('span', { class: 'dot', style: 'background:' + f.part.color }),
         h('span', { class: 'fn', text: f.name }),
         h('span', { class: 'meta', text: `${f0(f.tris)} △ · ${f.bytes > 1e6 ? f1(f.bytes / 1e6) + ' MB' : f0(f.bytes / 1e3) + ' kB'}` }));
-      if (!framed) li.append(h('button', { class: 'chip one', type: 'button', text: 'Einzeln speichern', onclick: () => saveBlob(new Blob([Core.toSTL(f.part, f.part.name)], { type: 'model/stl' }), f.name) }));
+      if (!framed) li.append(h('button', { class: 'chip one', type: 'button', text: _t('Einzeln speichern'), onclick: () => saveBlob(new Blob([Core.toSTL(f.part, f.part.name)], { type: 'model/stl' }), f.name) }));
       ul.append(li);
     }
     const sum = $('#files-sum');
-    if (sum && model) sum.textContent = `Zusammen ${f0(model.stats.triangles)} Dreiecke bei ${f0(model.stats.segments)} Segmenten am Umfang.`;
+    if (sum && model) sum.textContent = _t('Zusammen {0} Dreiecke bei {1} Segmenten am Umfang.', f0(model.stats.triangles), f0(model.stats.segments));
   }
   function showStatus(text, isError) {
     const el = $('#status');
@@ -1099,14 +1103,14 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
   }
   function readme(files) {
     const s = model.stats, L = [];
-    L.push('Motivvase', '=========', '');
-    L.push(`Maße: Durchmesser ${f1(s.dMax)} mm, Höhe ${f1(s.H)} mm`, `Wand ${f1(s.wall)} mm, Boden ${f1(s.floor)} mm, Einlegetiefe ${f1(s.depth)} mm` + (s.raise > 0 ? `, Überstand ${f1(s.raise)} mm` : ''), '');
-    L.push('Dateien (je Farbe eine):');
-    for (const f of files) L.push(`  ${f.name}  –  ${f.part.name}, Vorschaufarbe ${f.part.color}, ${f0(f.tris)} Dreiecke`);
-    L.push('', 'Im Slicer (Bambu Studio, OrcaSlicer, PrusaSlicer):', '  1. Alle STL-Dateien gemeinsam in den Slicer ziehen.',
-      '  2. Die Rückfrage, ob sie als ein Objekt mit mehreren Teilen geladen werden sollen, mit Ja beantworten.',
-      '  3. In der Objektliste jedem Teil sein Filament zuweisen.', '',
-      'Einheit Millimeter, die Vase steht auf z = 0. Alle Teile sind geschlossene Volumenkörper und passen exakt ineinander.');
+    L.push(_t('Motivvase'), '=========', '');
+    L.push(_t('Maße: Durchmesser {0} mm, Höhe {1} mm', f1(s.dMax), f1(s.H)), _t('Wand {0} mm, Boden {1} mm, Einlegetiefe {2} mm', f1(s.wall), f1(s.floor), f1(s.depth)) + (s.raise > 0 ? _t(', Überstand {0} mm', f1(s.raise)) : ''), '');
+    L.push(_t('Dateien (je Farbe eine):'));
+    for (const f of files) L.push(_t('  {0}  –  {1}, Vorschaufarbe {2}, {3} Dreiecke', f.name, f.part.name, f.part.color, f0(f.tris)));
+    L.push('', _t('Im Slicer (Bambu Studio, OrcaSlicer, PrusaSlicer):'), _t('  1. Alle STL-Dateien gemeinsam in den Slicer ziehen.'),
+      _t('  2. Die Rückfrage, ob sie als ein Objekt mit mehreren Teilen geladen werden sollen, mit Ja beantworten.'),
+      _t('  3. In der Objektliste jedem Teil sein Filament zuweisen.'), '',
+      _t('Einheit Millimeter, die Vase steht auf z = 0. Alle Teile sind geschlossene Volumenkörper und passen exakt ineinander.'));
     return L.join('\r\n') + '\r\n';
   }
   function saveBlob(blob, filename) {
@@ -1121,29 +1125,29 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
     try {
       // erst fertig rechnen lassen, damit der Export dem Stand der Regler entspricht
       while (building || pending) await new Promise(r => setTimeout(r, 60));
-      showStatus('Dateien werden gepackt …');
+      showStatus(_t('Dateien werden gepackt …'));
       const files = fileList(), entries = files.map(f => ({ name: f.name, data: new Uint8Array(Core.toSTL(f.part, f.part.name)) }));
-      entries.push({ name: 'LIESMICH.txt', data: new TextEncoder().encode(readme(files)) });
+      entries.push({ name: _t('LIESMICH.txt'), data: new TextEncoder().encode(readme(files)) });
       const blob = new Blob(await Core.makeZip(entries), { type: 'application/zip' });
       const size = blob.size > 1e6 ? f1(blob.size / 1e6) + ' MB' : f0(blob.size / 1e3) + ' kB';
       const api = await getDownloads();
       if (api) {
-        await api.save({ filename: 'motivvase.zip', data: blob });
-        showStatus(`motivvase.zip gespeichert (${size}, ${files.length} STL-Dateien).`);
+        await api.save({ filename: _t('motivvase.zip'), data: blob });
+        showStatus(_t('{0} gespeichert ({1}, {2} STL-Dateien).', _t('motivvase.zip'), size, files.length));
       } else if (!framed) {
-        saveBlob(blob, 'motivvase.zip');
-        showStatus(`motivvase.zip erzeugt (${size}, ${files.length} STL-Dateien).`);
+        saveBlob(blob, _t('motivvase.zip'));
+        showStatus(_t('{0} erzeugt ({1}, {2} STL-Dateien).', _t('motivvase.zip'), size, files.length));
       } else {
-        showStatus('Diese Ansicht erlaubt kein Speichern von Dateien.', true);
+        showStatus(_t('Diese Ansicht erlaubt kein Speichern von Dateien.'), true);
       }
     } catch (e) {
       const code = e && e.code;
-      if (code === 'declined') showStatus('Speichern abgebrochen.');
-      else if (code === 'rate_limited') showStatus('Es ist noch ein Speichern-Dialog offen. Kurz warten und erneut versuchen.', true);
-      else if (code === 'too_large') showStatus('Die Datei ist zu groß für dieses Ziel. Wähle unter „Druck“ die Auflösung „Entwurf“.', true);
-      else if (code === 'rejected_extension' || code === 'extension_not_enabled') showStatus('ZIP-Dateien lassen sich in dieser Ansicht gerade nicht speichern.', true);
-      else if (code === 'bad_request' || code === 'transform_error' || !code) showStatus('Speichern hat nicht geklappt' + (e && e.message ? ': ' + e.message : '.'), true);
-      else showStatus('Diese Ansicht erlaubt kein Speichern von Dateien.', true);
+      if (code === 'declined') showStatus(_t('Speichern abgebrochen.'));
+      else if (code === 'rate_limited') showStatus(_t('Es ist noch ein Speichern-Dialog offen. Kurz warten und erneut versuchen.'), true);
+      else if (code === 'too_large') showStatus(_t('Die Datei ist zu groß für dieses Ziel. Wähle unter „Druck“ die Auflösung „Entwurf“.'), true);
+      else if (code === 'rejected_extension' || code === 'extension_not_enabled') showStatus(_t('ZIP-Dateien lassen sich in dieser Ansicht gerade nicht speichern.'), true);
+      else if (code === 'bad_request' || code === 'transform_error' || !code) showStatus(_t('Speichern hat nicht geklappt') + (e && e.message ? ': ' + e.message : '.'), true);
+      else showStatus(_t('Diese Ansicht erlaubt kein Speichern von Dateien.'), true);
     } finally {
       exporting = false;
       document.querySelectorAll('#dl-zip, #dl-top').forEach(b => { b.disabled = false; });
@@ -1156,12 +1160,12 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
     if (!model) return;
     const s = model.stats, P = currentProfile(), set = (id, html) => { const el = $(id); if (el) el.innerHTML = html; };
     set('#tb-size', `⌀${f0(s.dMax)} × ${f0(s.H)} <small>mm</small>`);
-    set('#tb-top', `⌀${f0(2 * P.Rin(s.H))} <small>mm innen</small>`);
+    set('#tb-top', `⌀${f0(2 * P.Rin(s.H))} <small>${_t('mm innen')}</small>`);
     set('#tb-wall', `${f1(s.wall)} / ${f1(s.floor)} <small>mm</small>`);
     set('#tb-cap', s.capacity >= 1000 ? `${f2(s.capacity / 1000)} <small>l</small>` : `${f0(s.capacity)} <small>ml</small>`);
     $('#tb-mat').textContent = state.material;
-    set('#tb-mass', `${f0(s.volume * MATERIALS[state.material])} <small>g massiv</small>`);
-    const ov = $('#tb-over'); ov.innerHTML = `${f0(s.overhangDeg)}° <small>bei ${f0(s.zAtOverhang)} mm</small>`; ov.classList.toggle('warn', s.overhangDeg > 55);
+    set('#tb-mass', `${f0(s.volume * MATERIALS[state.material])} <small>${_t('g massiv')}</small>`);
+    const ov = $('#tb-over'); ov.innerHTML = `${f0(s.overhangDeg)}° <small>${_t('bei {0} mm', f0(s.zAtOverhang))}</small>`; ov.classList.toggle('warn', s.overhangDeg > 55);
   }
   let flash = null, flashTimer = 0, booting = true;        // beim Start fehlen die Beispielbilder noch kurz
   function flashNote(text) { flash = text; renderNotes(); clearTimeout(flashTimer); flashTimer = setTimeout(() => { flash = null; renderNotes(); }, 7000); }
@@ -1170,17 +1174,17 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
     if (flash) notes.push(flash);
     if (model) {
       const s = model.stats;
-      if (s.overhangDeg > 55) notes.push(`Überhang bis ${f0(s.overhangDeg)}° auf ${f0(s.zAtOverhang)} mm Höhe. Das braucht Stützen oder eine flachere Kontur.`);
+      if (s.overhangDeg > 55) notes.push(_t('Überhang bis {0}° auf {1} mm Höhe. Das braucht Stützen oder eine flachere Kontur.', f0(s.overhangDeg), f0(s.zAtOverhang)));
       for (const w of model.warnings) {
         const b = state.bands[w.band]; if (!b) continue;
         const name = bandLabel(b);
-        if (w.code === 'band_dropped') notes.push(`${name} ist zu schmal und wird weggelassen.`);
-        else if (w.code === 'band_empty' && !booting) notes.push(b.kind === 'image' && !b.images.length ? `${name}: noch kein Bild gewählt.` : `${name} ergibt keine druckbare Fläche. Schwelle, Größe oder Linienstärke prüfen.`);
+        if (w.code === 'band_dropped') notes.push(_t('{0} ist zu schmal und wird weggelassen.', name));
+        else if (w.code === 'band_empty' && !booting) notes.push(b.kind === 'image' && !b.images.length ? _t('{0}: noch kein Bild gewählt.', name) : _t('{0} ergibt keine druckbare Fläche. Schwelle, Größe oder Linienstärke prüfen.', name));
       }
     }
     box.textContent = '';
     notes.slice(0, 2).forEach(t => box.append(h('p', { class: 'note', text: t })));
-    if (notes.length > 2) box.append(h('p', { class: 'note', text: notes.length === 3 ? 'Ein weiterer Hinweis.' : `${notes.length - 2} weitere Hinweise.` }));
+    if (notes.length > 2) box.append(h('p', { class: 'note', text: notes.length === 3 ? _t('Ein weiterer Hinweis.') : _t('{0} weitere Hinweise.', notes.length - 2) }));
   }
 
   /* ---------------------------------------------------------------- Start */
@@ -1208,7 +1212,7 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
   async function start(saved) {
     const canvas = $('#gl');
     try { view = createView(canvas); } catch (e) { view = null; }
-    if (!view) { canvas.hidden = true; $('#stage').append(h('p', { class: 'nogl', text: 'Die 3D-Vorschau braucht WebGL 2. Die Zeichnung im Reiter „Form“ und der Export funktionieren trotzdem.' })); }
+    if (!view) { canvas.hidden = true; $('#stage').append(h('p', { class: 'nogl', text: _t('Die 3D-Vorschau braucht WebGL 2. Die Zeichnung im Reiter „Form“ und der Export funktionieren trotzdem.') })); }
 
     let sampleSets = null;
     const restored = !!(saved && saved.profile && saved.bands);
@@ -1239,7 +1243,16 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
     $('#btn-home').addEventListener('click', () => { if (view) view.home(); });
     if (view) view.onTouch(() => { $('#hint').style.opacity = '0'; if (spinBtn.getAttribute('aria-pressed') === 'true') setSpin(false); });
 
-    renderForm(); renderBands(); renderPrint(); renderExport(); setTab(state.tab || 'bands');
+    const langBtn = $('#btn-lang');
+    const applyLang = (l, keep) => {
+      Lang.set(l, keep); setFormats();
+      langBtn.textContent = Lang.lang === 'en' ? 'DE' : 'EN';
+      langBtn.lang = Lang.lang === 'en' ? 'de' : 'en';
+      langBtn.title = Lang.lang === 'en' ? 'Auf Deutsch umschalten' : 'Switch to English'; langBtn.setAttribute('aria-label', langBtn.title);
+      renderForm(); renderBands(); renderPrint(); renderExport();
+    };
+    langBtn.addEventListener('click', () => { applyLang(Lang.lang === 'en' ? 'de' : 'en', true); setTab(state.tab); renderTitleBlock(); renderNotes(); requestBuild(); });
+    Lang.collect($('#app')); applyLang(Lang.detect()); setTab(state.tab || 'bands');
     requestBuild();                                            // sofort die leere Vase zeigen …
     for (let i = 0; i < state.bands.length; i++) {             // … dann die Beispielmotive nachladen
       const b = state.bands[i];
