@@ -3004,14 +3004,14 @@ void main(){ float r=length(vQ)*3.2; float a=uA*exp(-pow(max(r-0.8,0.0)/0.75,2.0
       } catch (e) { sampleSets = null; }
     }
     if (!sampleSets) {
-      setPreset(PRESETS[0]);
-      const top = Object.assign(bandDefaults('dots'), { color: '#59b9e6', pos: 0.835, reps: 26, rows: 1, dotW: 7.4, dotH: 6 });
-      const motif = Object.assign(bandDefaults('image'), { color: '#1b2f8a', pos: 0.44, height: 46, reps: 4 });
-      const low = Object.assign(bandDefaults('dots'), { color: '#f06a2b', pos: 0.105, reps: 24, rows: 2, dotW: 4.4, dotH: 5.4, gap: 2.6 });
+      setPreset(PRESETS.find(p => p.id === 'amphore'));
+      const top = Object.assign(bandDefaults('zigzag'), { color: '#c4623a', pos: 0.715, height: 9, reps: 22, line: 2 });
+      const motif = Object.assign(bandDefaults('image'), { color: '#3f6b57', pos: 0.46, height: 48, reps: 4 });
+      const low = Object.assign(bandDefaults('wave'), { color: '#c4623a', pos: 0.15, height: 8, reps: 18, line: 2 });
       state.bands = [top, motif, low]; state.selBand = motif.id;
       state.bands.forEach((b, i) => { b.layer = i + 1; });
       state.starter = { t: top.id, m: motif.id, l: low.id }; state.bandsTouched = false;
-      sampleSets = [[], ['bluete', 'fisch'], []];
+      sampleSets = [[], ['ginkgo', 'zweig'], []];
     }
 
     state.bands.forEach((b, i) => { if (!(b.layer >= 1)) b.layer = i + 1; });   // ältere Stände kennen keine Ebenen
